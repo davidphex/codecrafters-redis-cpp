@@ -79,9 +79,9 @@ std::vector<const Entry*> Stream::range(StreamId start_id, StreamId stop_id) {
  */
 std::expected<StreamIdRequest, std::string> StreamIdRequest::parse(std::string_view str) {
     auto dash = str.find('-');
-    if (dash == std::string_view::npos) {
-        return std::unexpected("ERR invalid format");
-    }
+    // if (dash == std::string_view::npos) {
+    //     return std::unexpected("ERR invalid format");
+    // }
 
     uint64_t ms {};
     uint64_t seq {};
@@ -121,7 +121,7 @@ std::expected<StreamIdRequest, std::string> StreamIdRequest::parse(std::string_v
     }
 
 
-    // *-*
+    // *
     // Leave both time and sequence to be resolved by the stream
     return StreamIdRequest{std::nullopt, std::nullopt};
 
