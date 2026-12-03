@@ -91,12 +91,14 @@ std::expected<StreamIdRequest, std::string> StreamIdRequest::parse(std::string_v
 
         if (ec1 != std::errc{} || p1 != str.data() + dash ||
             ec2 != std::errc{} || p2 != str.data() + str.size()) {
-            return {};
+                throw std::invalid_argument("Error while parsing");
             }
 
         if (seq == 0 and ms == 0) {
             return std::unexpected("ERR The ID specified in XADD must be greater than 0-0");
         }
+
+        std::cout << "first branch parsed ms: " << ms << std::endl;
 
         return StreamIdRequest{ms, seq};
     } catch (...) {
@@ -108,13 +110,17 @@ std::expected<StreamIdRequest, std::string> StreamIdRequest::parse(std::string_v
         auto [p1, ec1] = std::from_chars(str.data(), str.data() + dash, ms);
 
         if (ec1 != std::errc{} || p1 != str.data() + dash ) {
-            return {};
+            throw std::invalid_argument("Error while parsing");
         }
+
+        std::cout << "parsed ms: " << ms << std::endl;
 
         return StreamIdRequest{ms, std::nullopt};
     } catch (...) {
-
+        //return std::unexpected("Error while parsing");
     }
+
+    std::cout << "auto ms: " << ms << std::endl;
 
     // *-*
     // Leave both time and sequence to be resolved by the stream
