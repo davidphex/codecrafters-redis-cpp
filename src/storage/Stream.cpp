@@ -160,8 +160,10 @@ std::expected<StreamId, std::string> Stream::resolve_id(StreamIdRequest stream_i
             return StreamId{stream_id_request.ms.value(), last_id->seq() + 1};
         }
 
+        std::cout << "Parsed stream id request: " << stream_id_request.ms.value() << std::endl;
+
         // If the time is greater, start new sequence
-        return StreamId{stream_id_request.ms.value(), 0};
+        return StreamId{stream_id_request.ms.value(), 1};
     }
 
     // Resolve both time and sequence
