@@ -74,6 +74,9 @@ std::vector<const Entry*> Stream::range(StreamId start_id, StreamId stop_id) {
 
 }
 
+/*
+ * TODO: Refactor stream id request parsing
+ */
 std::expected<StreamIdRequest, std::string> StreamIdRequest::parse(std::string_view str) {
     auto dash = str.find('-');
     if (dash == std::string_view::npos) {
@@ -98,7 +101,6 @@ std::expected<StreamIdRequest, std::string> StreamIdRequest::parse(std::string_v
             return std::unexpected("ERR The ID specified in XADD must be greater than 0-0");
         }
 
-        std::cout << "first branch parsed ms: " << ms << std::endl;
 
         return StreamIdRequest{ms, seq};
     } catch (...) {
@@ -113,14 +115,11 @@ std::expected<StreamIdRequest, std::string> StreamIdRequest::parse(std::string_v
             throw std::invalid_argument("Error while parsing");
         }
 
-        std::cout << "parsed ms: " << ms << std::endl;
 
         return StreamIdRequest{ms, std::nullopt};
     } catch (...) {
-        //return std::unexpected("Error while parsing");
     }
 
-    std::cout << "auto ms: " << ms << std::endl;
 
     // *-*
     // Leave both time and sequence to be resolved by the stream
@@ -166,10 +165,13 @@ std::expected<StreamId, std::string> Stream::resolve_id(StreamIdRequest stream_i
             return StreamId{stream_id_request.ms.value(), last_id->seq() + 1};
         }
 
-        std::cout << "Parsed stream id request: " << stream_id_request.ms.value() << std::endl;
+        // 0-0 isn't valid, if the time is 0 the sequence number should start from 1
+        if (stream_id_request.ms.value() == 0) {
+            return StreamId{stream_id_request.ms.value(), 1};
+        }
 
         // If the time is greater, start new sequence
-        return StreamId{stream_id_request.ms.value(), 1};
+        return StreamId{stream_id_request.ms.value(), 0};
     }
 
     // Resolve both time and sequence
