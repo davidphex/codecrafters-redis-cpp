@@ -191,7 +191,11 @@ void CommandRouter::register_defaults() {
 
         auto result = storage_engine.xadd(stream_key, entry_id, fields);
 
-        return Serializer::serializeBulkString(result.to_string());
+        if (!result.has_value()) {
+            return Serializer::serializeSimpleError(result.error());
+        }
+
+        return Serializer::serializeBulkString(result.value());
     });
 }
 

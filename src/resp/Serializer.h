@@ -51,6 +51,14 @@ public:
      * @return
      */
     static std::string serializeNullArray();
+
+
+    /**
+     * Simple error
+     * https://redis.io/docs/latest/develop/reference/protocol-spec/#simple-errors
+     * @return
+     */
+    static std::string serializeSimpleError(const std::string&);
 };
 
 #endif //REDIS_STARTER_CPP_RESPSERIALIZER_H

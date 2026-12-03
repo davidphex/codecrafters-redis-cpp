@@ -8,6 +8,7 @@
 #include <charconv>
 #include <cstdint>
 #include <deque>
+#include <expected>
 #include <memory>
 #include <optional>
 #include <unordered_map>
@@ -18,38 +19,44 @@ using Value = std::variant<int64_t, double, bool, std::string>;
 
 using Field = std::pair<std::string, Value>;
 
-struct StreamID {
-    uint64_t ms = 0;
-    uint64_t seq = 0;
 
-    // Generates ==, !=, <, <=, >, >= automatically (compares ms first, then seq)
-    auto operator<=>(const StreamID&) const = default;
+enum class StreamIdError {
+    InvalidStreamId,
+};
 
-    std::string to_string() const {
-        return std::to_string(ms) + "-" + std::to_string(seq);
+struct StreamIdRequest {
+    std::optional<uint64_t> ms;
+    std::optional<uint64_t> seq;
+
+    static std::expected<StreamIdRequest, std::string> parse(std::string_view str);
+};
+
+
+
+class StreamId {
+public:
+    explicit StreamId(uint64_t ms = 0, uint64_t seq = 0) : ms_(ms), seq_(seq) {}
+
+    auto operator<=>(const StreamId&) const = default;
+
+    [[nodiscard]] uint64_t ms() const {
+        return ms_;
     }
 
-    // Fast, allocation-free parser for strings like "0-1" or "1700000000-5"
-    static std::optional<StreamID> parse(std::string_view str) {
-        auto dash = str.find('-');
-        if (dash == std::string_view::npos) {
-            return std::nullopt;
-        }
-
-        StreamID id;
-        auto [p1, ec1] = std::from_chars(str.data(), str.data() + dash, id.ms);
-        auto [p2, ec2] = std::from_chars(str.data() + dash + 1, str.data() + str.size(), id.seq);
-
-        if (ec1 != std::errc{} || p1 != str.data() + dash ||
-            ec2 != std::errc{} || p2 != str.data() + str.size()) {
-            return std::nullopt;
-            }
-        return id;
+    [[nodiscard]] uint64_t seq() const {
+        return seq_;
     }
+
+    [[nodiscard]] std::string to_string() const {
+        return std::to_string(ms()) + "-" + std::to_string(seq());
+    }
+private:
+    uint64_t ms_ {0};
+    uint64_t seq_ {0};
 };
 
 struct Entry {
-    StreamID id;
+    StreamId id;
     std::vector<Field> fields;
 };
 
@@ -67,16 +74,25 @@ struct Chunk {
 };
 
 struct ChunkMeta {
-    StreamID first_id;
-    StreamID last_id;
+    std::optional<StreamId> first_id;
+    std::optional<StreamId> last_id;
     std::unique_ptr<Chunk> chunk;
 };
 
 
 class Stream {
 public:
-    bool append(StreamID id, std::vector<Field> fields);
-    std::vector<const Entry*> range(StreamID start_id, StreamID stop_id);
+    bool append(StreamId id, std::vector<Field> fields);
+    std::vector<const Entry*> range(StreamId start_id, StreamId stop_id);
+
+    std::expected<StreamId, std::string> resolve_id(StreamIdRequest stream_id_request);
+
+    [[nodiscard]] std::optional<StreamId> get_last_stream_id() const {
+        if (chunks_.empty()) {
+            return std::nullopt;
+        }
+        return chunks_.back().last_id;
+    }
 private:
     std::deque<ChunkMeta> chunks_;
 };

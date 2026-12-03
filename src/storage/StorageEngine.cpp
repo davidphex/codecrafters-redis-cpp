@@ -5,6 +5,7 @@
 #include "StorageEngine.h"
 
 #include <filesystem>
+#include <iostream>
 
 
 void StorageEngine::set(std::string_view key, std::string_view value, std::optional<std::chrono::milliseconds> expires_in ) {
@@ -198,15 +199,9 @@ std::optional<std::string_view> StorageEngine::type(std::string_view key) {
     return get_type_name(it->second.value);
 }
 
-StreamID StorageEngine::xadd(std::string_view stream_key, std::string_view raw_entry_id, std::vector<Field> fields) {
+StorageEngine::XAddResult StorageEngine::xadd(std::string_view stream_key, std::string_view raw_entry_id, std::vector<Field> fields) {
 
     auto it = elements_.find(stream_key);
-
-    auto entry_id = StreamID::parse(raw_entry_id);
-
-    if (!entry_id) {
-        return {};
-    }
 
     // if stream doesn't exist, we need to create the stream first
     if (it == elements_.end()) {
@@ -214,17 +209,31 @@ StreamID StorageEngine::xadd(std::string_view stream_key, std::string_view raw_e
         it = elements_.find(stream_key.data());
     }
 
+    // check if the found key holds a stream
     if (auto* stream = std::get_if<RedisStream>(&it->second.value)) {
-        // append the key value pairs to the stream
 
-        stream->append(*entry_id, std::move(fields));
+        auto stream_id_request = StreamIdRequest::parse(raw_entry_id);
 
+        if (!stream_id_request.has_value()) {
+            return std::unexpected(stream_id_request.error());
+        }
 
-        return *entry_id;
+        auto stream_id = stream->resolve_id(stream_id_request.value());
+
+        if (!stream_id.has_value()) {
+            return std::unexpected(stream_id.error());
+        }
+
+        std::cerr << "All good, generated stream id: " << stream_id->to_string() << std::endl;
+
+        // Append the key value pairs to the stream
+        stream->append(stream_id.value(), std::move(fields));
+
+        return stream_id->to_string();
+
     }
 
-
-    return StreamID{};
+    return std::unexpected("error, didn't append to stream!");
 }
 
 StorageEngine::GetResult StorageEngine::get(std::string_view key) {

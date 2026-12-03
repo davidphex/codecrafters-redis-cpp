@@ -5,8 +5,11 @@
 #include "Stream.h"
 
 #include <algorithm>
+#include <chrono>
+#include <expected>
+#include <iostream>
 
-bool Stream::append(StreamID id, std::vector<Field> fields) {
+bool Stream::append(StreamId id, std::vector<Field> fields) {
     if (!chunks_.empty() && id <= chunks_.back().first_id) {
         return false;
     }
@@ -27,7 +30,7 @@ bool Stream::append(StreamID id, std::vector<Field> fields) {
     return true;
 }
 
-std::vector<const Entry*> Stream::range(StreamID start_id, StreamID stop_id) {
+std::vector<const Entry*> Stream::range(StreamId start_id, StreamId stop_id) {
     std::vector<const Entry*> result;
 
     if (chunks_.empty() || start_id > stop_id) {
@@ -37,7 +40,7 @@ std::vector<const Entry*> Stream::range(StreamID start_id, StreamID stop_id) {
     // 1. Binary search for the first chunk that could contain start_id (last_id >= start_id)
     auto chunk_it = std::lower_bound(
         chunks_.begin(), chunks_.end(), start_id,
-        [](const ChunkMeta& meta, StreamID id) {
+        [](const ChunkMeta& meta, StreamId id) {
             return meta.last_id < id;
         }
     );
@@ -54,7 +57,7 @@ std::vector<const Entry*> Stream::range(StreamID start_id, StreamID stop_id) {
         // Binary search inside the chunk (only needed for the first chunk, O(1) for the rest)
         auto entry_it = std::lower_bound(
             entries.begin(), entries.end(), start_id,
-            [](const Entry& e, StreamID id) {
+            [](const Entry& e, StreamId id) {
                 return e.id < id;
             }
         );
@@ -69,4 +72,104 @@ std::vector<const Entry*> Stream::range(StreamID start_id, StreamID stop_id) {
 
     return result;
 
+}
+
+std::expected<StreamIdRequest, std::string> StreamIdRequest::parse(std::string_view str) {
+    auto dash = str.find('-');
+    if (dash == std::string_view::npos) {
+        return std::unexpected("ERR invalid format");
+    }
+
+    uint64_t ms {};
+    uint64_t seq {};
+
+    // a-b
+    // Both time and sequence is explict
+    try {
+        auto [p1, ec1] = std::from_chars(str.data(), str.data() + dash, ms);
+        auto [p2, ec2] = std::from_chars(str.data() + dash + 1, str.data() + str.size(), seq);
+
+        if (ec1 != std::errc{} || p1 != str.data() + dash ||
+            ec2 != std::errc{} || p2 != str.data() + str.size()) {
+            return {};
+            }
+
+        if (seq == 0 and ms == 0) {
+            return std::unexpected("ERR The ID specified in XADD must be greater than 0-0");
+        }
+
+        return StreamIdRequest{ms, seq};
+    } catch (...) {
+
+    }
+    // a-*
+    // Only time is specified, leave sequence number to be resolved
+    try {
+        auto [p1, ec1] = std::from_chars(str.data(), str.data() + dash, ms);
+
+        if (ec1 != std::errc{} || p1 != str.data() + dash ) {
+            return {};
+        }
+
+        return StreamIdRequest{ms, std::nullopt};
+    } catch (...) {
+
+    }
+
+    // *-*
+    // Leave both time and sequence to be resolved by the stream
+    return StreamIdRequest{std::nullopt, std::nullopt};
+
+}
+
+std::expected<StreamId, std::string> Stream::resolve_id(StreamIdRequest stream_id_request) {
+
+    // Both sequence and time are explicit
+    if (stream_id_request.ms.has_value() && stream_id_request.seq.has_value()) {
+
+        // If the sequence is less than the last sequence in the stream, reject it
+        const auto last_id = get_last_stream_id();
+
+        if (last_id.has_value() && stream_id_request.ms.value() < last_id->ms()) {
+            return std::unexpected("ERR The ID specified in XADD is equal or smaller than the target stream top item");
+        }
+
+        /* If times are equal, if the sequence is less or equal than the last sequence, reject it */
+        if (last_id.has_value() && stream_id_request.ms.value() == last_id->ms() &&
+            stream_id_request.seq.value() <= last_id.value().seq()
+        ) {
+            return std::unexpected("ERR The ID specified in XADD is equal or smaller than the target stream top item");
+        }
+
+        // The request is valid
+        return StreamId{stream_id_request.ms.value(), stream_id_request.seq.value()};
+    }
+
+    // Only the time is explicit, resolve the sequence
+    if (stream_id_request.ms.has_value()) {
+
+        // If the sequence is less than the last sequence in the stream, reject it
+        const auto last_id = get_last_stream_id();
+
+        if (last_id.has_value() && stream_id_request.ms.value() < last_id->ms()) {
+            return std::unexpected("ERR The ID specified in XADD is equal or smaller than the target stream top item");
+        }
+
+        // If the times are equal, increase the seq number
+        if (last_id.has_value() && stream_id_request.ms.value() == last_id->ms()) {
+            return StreamId{stream_id_request.ms.value(), last_id->seq() + 1};
+        }
+
+        // If the time is greater, start new sequence
+        return StreamId{stream_id_request.ms.value(), 0};
+    }
+
+    // Resolve both time and sequence
+    auto current_time_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+
+    return resolve_id({
+        .ms = current_time_ms,
+        .seq = std::nullopt
+    });
 }

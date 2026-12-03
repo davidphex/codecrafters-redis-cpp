@@ -109,7 +109,8 @@ public:
      * @param fields
      * @return the ID of the entry
      */
-    StreamID xadd(std::string_view stream_key, std::string_view raw_entry_id, std::vector<Field> fields);
+    using XAddResult = std::expected<std::string, std::string>;
+    XAddResult xadd(std::string_view stream_key, std::string_view raw_entry_id, std::vector<Field> fields);
 
     using GetResult = std::expected<std::optional<std::string_view>, StorageError>;
     GetResult get(std::string_view key);

@@ -59,3 +59,11 @@ std::string Serializer::serializeArray(const std::vector<std::string> & elements
 std::string Serializer::serializeNullArray() {
     return std::string(nullArray);
 }
+
+std::string Serializer::serializeSimpleError(const std::string &err) {
+    std::ostringstream oss;
+
+    oss << "-" << err << "\r\n";
+
+    return oss.str();
+}
