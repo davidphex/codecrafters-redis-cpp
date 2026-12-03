@@ -112,6 +112,16 @@ public:
     using XAddResult = std::expected<std::string, std::string>;
     XAddResult xadd(std::string_view stream_key, std::string_view raw_entry_id, std::vector<Field> fields);
 
+    /**
+     * Returns all entries ranging from start to end StreamId on stream stream_key
+     * @param stream_key
+     * @param raw_start_stream_id
+     * @param raw_stop_stream_id
+     * @return
+     */
+    std::vector<const Entry *> xrange(std::string_view stream_key, std::string_view raw_start_stream_id,
+                                      std::string_view raw_stop_stream_id);
+
     using GetResult = std::expected<std::optional<std::string_view>, StorageError>;
     GetResult get(std::string_view key);
 };

@@ -236,6 +236,59 @@ StorageEngine::XAddResult StorageEngine::xadd(std::string_view stream_key, std::
     return std::unexpected("error, didn't append to stream!");
 }
 
+std::vector<const Entry *> StorageEngine::xrange(std::string_view stream_key, std::string_view raw_start_stream_id,
+                                                 std::string_view raw_stop_stream_id) {
+    auto it = elements_.find(stream_key);
+
+    // no object was found, return empty
+    if (it == elements_.end()) {
+        return {};
+    }
+
+    if (auto* stream = std::get_if<RedisStream>(&it->second.value)) {
+
+        auto start_id_request = StreamIdRequest::parse(raw_start_stream_id);
+
+        if (!start_id_request.has_value()) {
+            return {};
+        }
+
+        auto stop_id_request = StreamIdRequest::parse(raw_stop_stream_id);
+
+        if (!stop_id_request.has_value()) {
+            return {};
+        }
+
+        // if the start id doesn't have a sequence number, default it to 0
+        if (!start_id_request->seq.has_value()) {
+            start_id_request->seq = 0;
+        }
+
+
+        // if the end id doesn't have a sequence number, default it to the last sequence
+        if (!stop_id_request->seq.has_value()) {
+            stop_id_request->seq = Stream::get_max_sequence_number();
+        }
+
+        auto start_stream_id = StreamId(start_id_request->ms.value(), start_id_request->seq.value());
+        auto stop_stream_id = StreamId(stop_id_request->ms.value(), stop_id_request->seq.value());
+
+        std::cout << "Start stream id: " << start_stream_id.to_string() << std::endl;
+        std::cout << "Stop stream id: " << stop_stream_id.to_string() << std::endl;
+
+        auto res = stream->range(start_stream_id, stop_stream_id);
+
+        for (auto& entry : res) {
+            std::cout<< entry->id.to_string() << std::endl;
+        }
+
+        return res;
+    }
+
+    return {};
+}
+
+
 StorageEngine::GetResult StorageEngine::get(std::string_view key) {
     const auto it = elements_.find(key);
 

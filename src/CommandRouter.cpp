@@ -197,6 +197,38 @@ void CommandRouter::register_defaults() {
 
         return Serializer::serializeBulkString(result.value());
     });
+
+    register_command("XRANGE", 4, 4, [](StorageEngine& storage_engine, CommandArgs args, int) {
+
+        const auto& stream_key = args[1];
+        const auto& start_id = args[2];
+        const auto& end_id = args[3];
+
+        auto entries = storage_engine.xrange(stream_key, start_id, end_id);
+
+        std::vector<RespValue> response {};
+
+        for (const auto& entry : entries) {
+
+            std::vector<RespValue> fields_vec;
+
+            for (const auto& [k, v] : entry->fields) {
+                fields_vec.push_back(RespValue{k});
+                fields_vec.push_back(RespValue{variant_to_string(v)});
+            }
+
+            std::vector<RespValue> entry_vec;
+
+            entry_vec.push_back(RespValue{entry->id.to_string()});
+            entry_vec.push_back(RespValue{std::move(fields_vec)});
+
+            response.push_back(RespValue{std::move(entry_vec)});
+        }
+
+
+        return Serializer::serializeArray(RespValue{std::move(response)});
+
+    });
 }
 
 void CommandRouter::serve_blocked(const std::string& key) {

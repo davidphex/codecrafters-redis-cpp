@@ -17,6 +17,20 @@
 
 using Value = std::variant<int64_t, double, bool, std::string>;
 
+inline std::string variant_to_string(const Value& v) {
+    return std::visit([](const auto& arg) -> std::string {
+        using T = std::decay_t<decltype(arg)>;
+
+        if constexpr (std::is_same_v<T, std::string>) {
+            return arg; // Already a string, return as-is
+        } else if constexpr (std::is_same_v<T, bool>) {
+            return arg ? "true" : "false"; // Optional: format bools as text instead of "1"/"0"
+        } else {
+            return std::to_string(arg); // Handles long and double
+        }
+    }, v);
+}
+
 using Field = std::pair<std::string, Value>;
 
 
@@ -87,12 +101,29 @@ public:
 
     std::expected<StreamId, std::string> resolve_id(StreamIdRequest stream_id_request);
 
+    /**
+     * Checks if the specified stream_id doesn't conflict with past records.
+     * time < last_time : Invalid
+     * time == last_time, seq <= last_seq : Invalid
+     * 0-0 : invalid (0-1 valid)
+     * @param stream_id
+     * @return
+     */
+    [[nodiscard]] bool id_valid_for_append(StreamId stream_id) const;
+
     [[nodiscard]] std::optional<StreamId> get_last_stream_id() const {
         if (chunks_.empty()) {
             return std::nullopt;
         }
         return chunks_.back().last_id;
     }
+
+    /**
+     * Return the maximum sequence number of the ids with the same time
+     * @param start_id
+     * @return
+     */
+    static uint64_t get_max_sequence_number() ;
 private:
     std::deque<ChunkMeta> chunks_;
 };

@@ -39,8 +39,27 @@ std::string Serializer::serializeInteger(const int64_t integer) {
     return oss.str();
 }
 
-std::string Serializer::serializeArray(const std::vector<std::string> & elements) {
-    std::ostringstream oss;
+std::string Serializer::serializeArray(const RespValue& value) {
+    return std::visit([](const auto& arg) -> std::string {
+        using T = std::decay_t<decltype(arg)>;
+
+        if constexpr (std::is_same_v<T, std::string>) {
+            return serializeBulkString(arg);
+        } else {
+            std::ostringstream oss;
+            oss << "*" << arg.size() << "\r\n";
+
+            for (const auto& member : arg) {
+                oss << serializeArray(member);
+            }
+
+            return oss.str();
+        }
+    }, value.data);
+}
+
+std::string Serializer::serializeArray(const std::vector<std::string> &elements) {
+    std::ostringstream oss {};
 
     if (elements.empty()) {
         oss << "*0\r\n";

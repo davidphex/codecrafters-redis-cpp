@@ -6,8 +6,13 @@
 #define REDIS_STARTER_CPP_RESPSERIALIZER_H
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
+
+struct RespValue {
+    std::variant<std::string, std::vector<RespValue>> data;
+};
 
 class Serializer {
 private:
@@ -43,7 +48,9 @@ public:
      * If array is empty, *0\r\n
      * @return
      */
+    static std::string serializeArray(const RespValue&);
     static std::string serializeArray(const std::vector<std::string>&);
+
 
     /**
      * RESP2 null array, sent when BLPOP times out

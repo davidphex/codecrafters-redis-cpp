@@ -183,3 +183,7 @@ std::expected<StreamId, std::string> Stream::resolve_id(StreamIdRequest stream_i
         .seq = std::nullopt
     });
 }
+
+uint64_t Stream::get_max_sequence_number() {
+    return UINT64_MAX;
+}
