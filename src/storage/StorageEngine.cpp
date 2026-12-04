@@ -249,7 +249,6 @@ std::vector<const Entry *> StorageEngine::xrange(std::string_view stream_key, st
 
     if (auto* stream = std::get_if<RedisStream>(&it->second.value)) {
 
-
         auto start_stream_id = stream->parse_id_for_range(raw_start_stream_id, StreamIdRangeType::Start);
         auto stop_stream_id = stream->parse_id_for_range(raw_stop_stream_id, StreamIdRangeType::Stop);
 
@@ -271,6 +270,35 @@ std::vector<const Entry *> StorageEngine::xrange(std::string_view stream_key, st
         }
 
         return res;
+    }
+
+    return {};
+}
+
+std::vector<const Entry *> StorageEngine::xread(std::string_view stream_key, std::string_view start_stream_id) {
+    auto it = elements_.find(stream_key);
+
+    if (it == elements_.end()) {
+        return {};
+    }
+
+    if (auto* stream = std::get_if<RedisStream>(&it->second.value)) {
+
+        auto start_id = stream->parse_id_for_range(start_stream_id, StreamIdRangeType::Start);
+        auto stop_id = stream->get_last_stream_id();
+
+        if (!start_id.has_value()) {
+            return {};
+        }
+
+        if (!stop_id.has_value()) {
+            return {};
+        }
+
+        auto res = stream->range(*start_id, *stop_id);
+
+        return res;
+
     }
 
     return {};

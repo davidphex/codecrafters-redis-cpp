@@ -122,6 +122,14 @@ public:
     std::vector<const Entry *> xrange(std::string_view stream_key, std::string_view raw_start_stream_id,
                                       std::string_view raw_stop_stream_id);
 
+    /**
+     * Returns all entries from stream stream_key starting from start_stream_id
+     * @param stream_key
+     * @param start_stream_id
+     * @return
+     */
+    std::vector<const Entry*> xread(std::string_view stream_key, std::string_view start_stream_id);
+
     using GetResult = std::expected<std::optional<std::string_view>, StorageError>;
     GetResult get(std::string_view key);
 };

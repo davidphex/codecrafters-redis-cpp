@@ -229,6 +229,55 @@ void CommandRouter::register_defaults() {
         return Serializer::serializeArray(RespValue{std::move(response)});
 
     });
+
+    // XREAD STREAMS streamA streamB streamC streamD  + + + +
+    register_command("XREAD", 4, 99, [](StorageEngine& storage_engine, CommandArgs args, int) {
+
+        // stream_key stream_id pairs
+        size_t pairs {(args.size() - 2)/2};
+
+        // start from the first pair
+        std::vector<RespValue> response {};
+
+
+        for (size_t i{2}; i<pairs+2; ++i) {
+            std::vector<RespValue> stream_key_with_entries {};
+
+            const auto& stream_key = args[i];
+            const auto& stream_id = args[i+pairs];
+
+            auto entries = storage_engine.xread(stream_key, stream_id);
+
+            if (entries.empty()) {
+                continue;
+            }
+
+            std::vector<RespValue> entries_vec{};
+
+            for (const auto& entry : entries) {
+                std::vector<RespValue> fields_vec{};
+
+                for (const auto& [k, v] : entry->fields) {
+                    fields_vec.push_back(RespValue{k});
+                    fields_vec.push_back(RespValue{variant_to_string(v)});
+                }
+
+                std::vector<RespValue> entry_vec{};
+                entry_vec.push_back(RespValue{entry->id.to_string()});
+                entry_vec.push_back(RespValue{std::move(fields_vec)});
+
+                entries_vec.push_back(RespValue{entry_vec});
+
+            }
+
+            stream_key_with_entries.push_back(RespValue{stream_key});
+            stream_key_with_entries.push_back(RespValue{entries_vec});
+
+            response.push_back(RespValue{std::move(stream_key_with_entries)});
+        }
+
+        return Serializer::serializeArray(RespValue{std::move(response)});
+    });
 }
 
 void CommandRouter::serve_blocked(const std::string& key) {
