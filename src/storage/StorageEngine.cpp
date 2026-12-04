@@ -212,7 +212,7 @@ StorageEngine::XAddResult StorageEngine::xadd(std::string_view stream_key, std::
     // check if the found key holds a stream
     if (auto* stream = std::get_if<RedisStream>(&it->second.value)) {
 
-        auto stream_id_request = StreamIdRequest::parse(raw_entry_id);
+        auto stream_id_request = StreamIdRequest::add_parse(raw_entry_id);
 
         if (!stream_id_request.has_value()) {
             return std::unexpected(stream_id_request.error());
@@ -224,12 +224,14 @@ StorageEngine::XAddResult StorageEngine::xadd(std::string_view stream_key, std::
             return std::unexpected(stream_id.error());
         }
 
-        std::cerr << "All good, generated stream id: " << stream_id->to_string() << std::endl;
-
         // Append the key value pairs to the stream
-        stream->append(stream_id.value(), std::move(fields));
+        if (stream->append(stream_id.value(), std::move(fields))) {
+            std::cerr << "All good, generated stream id: " << stream_id->to_string() << std::endl;
 
-        return stream_id->to_string();
+            return stream_id->to_string();
+        }
+
+        return std::unexpected("ERR Failed to add entry!");
 
     }
 
@@ -247,36 +249,22 @@ std::vector<const Entry *> StorageEngine::xrange(std::string_view stream_key, st
 
     if (auto* stream = std::get_if<RedisStream>(&it->second.value)) {
 
-        auto start_id_request = StreamIdRequest::parse(raw_start_stream_id);
 
-        if (!start_id_request.has_value()) {
+        auto start_stream_id = stream->parse_id_for_range(raw_start_stream_id, StreamIdRangeType::Start);
+        auto stop_stream_id = stream->parse_id_for_range(raw_stop_stream_id, StreamIdRangeType::Stop);
+
+        if (!start_stream_id.has_value()) {
             return {};
         }
 
-        auto stop_id_request = StreamIdRequest::parse(raw_stop_stream_id);
-
-        if (!stop_id_request.has_value()) {
+        if (!stop_stream_id.has_value()) {
             return {};
         }
 
-        // if the start id doesn't have a sequence number, default it to 0
-        if (!start_id_request->seq.has_value()) {
-            start_id_request->seq = 0;
-        }
+        std::cout << "Start stream id: " << start_stream_id->to_string() << std::endl;
+        std::cout << "Stop stream id: " << stop_stream_id->to_string() << std::endl;
 
-
-        // if the end id doesn't have a sequence number, default it to the last sequence
-        if (!stop_id_request->seq.has_value()) {
-            stop_id_request->seq = Stream::get_max_sequence_number();
-        }
-
-        auto start_stream_id = StreamId(start_id_request->ms.value(), start_id_request->seq.value());
-        auto stop_stream_id = StreamId(stop_id_request->ms.value(), stop_id_request->seq.value());
-
-        std::cout << "Start stream id: " << start_stream_id.to_string() << std::endl;
-        std::cout << "Stop stream id: " << stop_stream_id.to_string() << std::endl;
-
-        auto res = stream->range(start_stream_id, stop_stream_id);
+        auto res = stream->range(*start_stream_id, *stop_stream_id);
 
         for (auto& entry : res) {
             std::cout<< entry->id.to_string() << std::endl;

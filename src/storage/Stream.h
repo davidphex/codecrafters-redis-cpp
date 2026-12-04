@@ -38,11 +38,16 @@ enum class StreamIdError {
     InvalidStreamId,
 };
 
+enum class StreamIdRangeType {
+    Start,
+    Stop
+};
+
 struct StreamIdRequest {
     std::optional<uint64_t> ms;
     std::optional<uint64_t> seq;
 
-    static std::expected<StreamIdRequest, std::string> parse(std::string_view str);
+    static std::expected<StreamIdRequest, std::string> add_parse(std::string_view str);
 };
 
 
@@ -111,11 +116,20 @@ public:
      */
     [[nodiscard]] bool id_valid_for_append(StreamId stream_id) const;
 
+    std::expected<StreamId, std::string> parse_id_for_range(std::string_view str, StreamIdRangeType id_type) const;
+
     [[nodiscard]] std::optional<StreamId> get_last_stream_id() const {
         if (chunks_.empty()) {
             return std::nullopt;
         }
         return chunks_.back().last_id;
+    }
+
+    [[nodiscard]] std::optional<StreamId> get_first_stream_id() const {
+        if (chunks_.empty()) {
+            return std::nullopt;
+        }
+        return chunks_.front().first_id;
     }
 
     /**

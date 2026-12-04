@@ -16,6 +16,7 @@ bool Stream::append(StreamId id, std::vector<Field> fields) {
 
     if (chunks_.empty() || chunks_.back().chunk->is_full()) {
         auto new_chunk = std::make_unique<Chunk>();
+        new_chunk->entries.emplace_back(id, std::move(fields));
         chunks_.push_back(ChunkMeta{
             .first_id = id,
             .last_id = id,
@@ -27,6 +28,7 @@ bool Stream::append(StreamId id, std::vector<Field> fields) {
     auto &tail = chunks_.back();
     tail.chunk->entries.emplace_back(id, std::move(fields));
     tail.last_id = id;
+
     return true;
 }
 
@@ -37,6 +39,8 @@ std::vector<const Entry*> Stream::range(StreamId start_id, StreamId stop_id) {
         return result;
     }
 
+    std::cout << "start id: " << start_id.to_string() << std::endl;
+
     // 1. Binary search for the first chunk that could contain start_id (last_id >= start_id)
     auto chunk_it = std::lower_bound(
         chunks_.begin(), chunks_.end(), start_id,
@@ -44,6 +48,7 @@ std::vector<const Entry*> Stream::range(StreamId start_id, StreamId stop_id) {
             return meta.last_id < id;
         }
     );
+
 
     // 2. Scan across relevant chunks
     for (; chunk_it != chunks_.end(); ++chunk_it) {
@@ -54,6 +59,12 @@ std::vector<const Entry*> Stream::range(StreamId start_id, StreamId stop_id) {
 
         const auto& entries = chunk_it->chunk->entries;
 
+        std::cout << chunk_it->chunk->entries.size() << '\n';
+        std::cout << chunk_it->first_id->to_string() << std::endl;
+        for (auto &entry: entries) {
+            std::cerr << "DEBUG " << entry.id.to_string() << "\n";
+        }
+
         // Binary search inside the chunk (only needed for the first chunk, O(1) for the rest)
         auto entry_it = std::lower_bound(
             entries.begin(), entries.end(), start_id,
@@ -63,6 +74,7 @@ std::vector<const Entry*> Stream::range(StreamId start_id, StreamId stop_id) {
         );
 
         for (; entry_it != entries.end(); ++entry_it) {
+            std::cout << "Adding " << entry_it->id.to_string() << std::endl;
             if (entry_it->id > stop_id) {
                 return result;
             }
@@ -77,7 +89,7 @@ std::vector<const Entry*> Stream::range(StreamId start_id, StreamId stop_id) {
 /*
  * TODO: Refactor stream id request parsing
  */
-std::expected<StreamIdRequest, std::string> StreamIdRequest::parse(std::string_view str) {
+std::expected<StreamIdRequest, std::string> StreamIdRequest::add_parse(std::string_view str) {
     auto dash = str.find('-');
     // if (dash == std::string_view::npos) {
     //     return std::unexpected("ERR invalid format");
@@ -126,6 +138,7 @@ std::expected<StreamIdRequest, std::string> StreamIdRequest::parse(std::string_v
     return StreamIdRequest{std::nullopt, std::nullopt};
 
 }
+
 
 std::expected<StreamId, std::string> Stream::resolve_id(StreamIdRequest stream_id_request) {
 
@@ -182,6 +195,68 @@ std::expected<StreamId, std::string> Stream::resolve_id(StreamIdRequest stream_i
         .ms = current_time_ms,
         .seq = std::nullopt
     });
+}
+
+std::expected<StreamId, std::string> Stream::parse_id_for_range(const std::string_view str, const StreamIdRangeType id_type) const {
+    if (str.empty()) {
+        return std::unexpected("ERR The ID specified in XADD is empty");
+    }
+
+    // "-" resolves to the first stream id in the stream
+    if (str == "-") {
+        auto first_stream_id = this->get_first_stream_id();
+
+        if (!first_stream_id.has_value()) {
+            return std::unexpected("ERR The ID specified in XADD is empty");
+        }
+
+        return first_stream_id.value();
+    }
+
+    // "+" resolves to the last stream id in the stream
+
+    // try to parse an explicit stream id
+    try {
+        uint64_t ms {};
+        uint64_t seq {};
+
+        // if the dash isn't present, we need to auto resolve the sequence
+        const auto dash = str.find('-');
+
+        if (dash == std::string::npos) {
+            // try to only parse the time part of the StreamId
+
+            auto [p1, ec1] = std::from_chars(str.data(), str.data() + str.size(), ms);
+
+            if (ec1 != std::errc{} || p1 != str.data() + str.size()) {
+                throw std::invalid_argument("Error while parsing");
+            }
+
+            if (id_type == StreamIdRangeType::Start) {
+                return StreamId{ms, 0};
+            }
+
+            if (id_type == StreamIdRangeType::Stop) {
+                return StreamId{ms, get_max_sequence_number()};
+            }
+        }
+
+        // try to parse both the time and sequence parts
+        auto [p1, ec1] = std::from_chars(str.data(), str.data() + dash, ms);
+        auto [p2, ec2] = std::from_chars(str.data() + dash + 1, str.data() + str.size(), seq);
+
+        if (ec1 != std::errc{} || p1 != str.data() + dash ||
+            ec2 != std::errc{} || p2 != str.data() + str.size()) {
+            throw std::invalid_argument("Error while parsing");
+        }
+
+
+        return StreamId{ms, seq};
+    } catch (...) {
+
+    }
+
+    return std::unexpected("ERR Couldn't parse the given StreamId");
 }
 
 uint64_t Stream::get_max_sequence_number() {
