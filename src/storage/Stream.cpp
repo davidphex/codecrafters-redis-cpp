@@ -214,6 +214,16 @@ std::expected<StreamId, std::string> Stream::parse_id_for_range(const std::strin
     }
 
     // "+" resolves to the last stream id in the stream
+    if (str == "+") {
+        auto last_stream_id = this->get_last_stream_id();
+
+        if (!last_stream_id.has_value()) {
+            return std::unexpected("ERR The ID specified in XADD is empty");
+        }
+
+        return last_stream_id.value();
+    }
+
 
     // try to parse an explicit stream id
     try {
