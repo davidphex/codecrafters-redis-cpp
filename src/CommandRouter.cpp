@@ -293,6 +293,15 @@ void CommandRouter::register_defaults() {
             std::cout << "Pushed back key " << stream_key << std::endl;
         }
 
+        // "$" means "entries added after this command was received", so it must be
+        // resolved to a concrete ID now. Resolving it later (inside the wake-up
+        // callback) would move the target past the entry that just arrived.
+        for (auto& [key, start_id] : streams) {
+            if (start_id == "$") {
+                start_id = storage_engine.last_stream_id(key).value_or(StreamId{0, 0}).to_string();
+            }
+        }
+
         auto callback = [&storage_engine, streams]() -> std::optional<std::string> {
             std::vector<RespValue> result;
             for (const auto& [key, start_id] : streams) {
@@ -375,16 +384,13 @@ void CommandRouter::unblock_client(std::shared_ptr<BlockedClient> client) {
 void CommandRouter::notify_key(const std::string& key) {
     auto key_it = blocked_by_key_.find(key);
 
-    std::cerr << "Received notification for key " << key << std::endl;
-
-
     // key doesn't have blocked clients
     if (key_it == blocked_by_key_.end()) {
         std::cerr << "NOTIFY_KEY: Key " << key  << " not existent.";
         return;
     }
 
-    std::cerr << "Received notification for key " << key << std::endl;
+    std::cerr << "Resolving clients on " << key << std::endl;
 
     for (auto it = key_it->second.begin(); it != key_it->second.end(); ) {
         // try to execute callback function and check if returns something
@@ -394,15 +400,19 @@ void CommandRouter::notify_key(const std::string& key) {
         auto client = *it++;
 
         if (client->resolved) {
+            std::cout << "Client " << client->fd << " already resolved" << std::endl;
             continue;
         }
 
         // if there's a response, deliver it and unblock the client
         if (auto reply = client->callback()) {
-            std::cout << "Trying to resolve client.. " << client->fd << std::endl;
+            std::cout << "Serving client " << client->fd << std::endl;
             deliver(client->fd, *reply);
             unblock_client(client);
+        } else {
+            std::cout << "Client " << client->fd << " still remains blocked" << std::endl;
         }
+
     }
 }
 

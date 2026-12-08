@@ -130,6 +130,8 @@ public:
      */
     std::vector<const Entry*> xread(std::string_view stream_key, std::string_view start_stream_id);
 
+    std::optional<StreamId> last_stream_id(std::string_view stream_key);
+
     using GetResult = std::expected<std::optional<std::string_view>, StorageError>;
     GetResult get(std::string_view key);
 };

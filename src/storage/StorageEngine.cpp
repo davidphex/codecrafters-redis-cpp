@@ -304,6 +304,15 @@ std::vector<const Entry *> StorageEngine::xread(std::string_view stream_key, std
     return {};
 }
 
+std::optional<StreamId> StorageEngine::last_stream_id(std::string_view stream_key) {
+    auto it = elements_.find(stream_key);
+    if (it == elements_.end()) return std::nullopt;
+    if (auto* stream = std::get_if<RedisStream>(&it->second.value)) {
+        return stream->get_last_stream_id();
+    }
+    return std::nullopt;
+}
+
 
 StorageEngine::GetResult StorageEngine::get(std::string_view key) {
     const auto it = elements_.find(key);
