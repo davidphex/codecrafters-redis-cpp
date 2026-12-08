@@ -30,11 +30,16 @@ void CommandRouter::register_defaults() {
 
         const auto time_to_expire = std::stoi(std::string(args[4]));
 
+        if (time_to_expire < 0) {
+            return std::string("invalid expiry time");
+        }
+
         /* EX specifies the time in seconds, PX in milliseconds */
-        if (args[3] == "EX")
+        if (to_upper(args[3]) == "EX")
           expires_in = std::chrono::milliseconds(time_to_expire * 1000);
-        else if (args[3] == "PX")
+        else if (to_upper(args[3]) == "PX")
           expires_in = std::chrono::milliseconds(time_to_expire);
+        else return std::string("invalid expiry option");
 
         storage_engine.set(key.data(), value.data(), expires_in);
       } else {
@@ -70,7 +75,7 @@ void CommandRouter::register_defaults() {
       }
 
       // Clients blocked in BLPOP are served before the elements stay in the list
-      serve_blocked(list_key);
+      notify_key(list_key);
 
       return Serializer::serializeInteger(static_cast<int64_t>(lastSize));
     });
@@ -84,7 +89,7 @@ void CommandRouter::register_defaults() {
       lastSize = storage_engine.lpush(list_key, *iterator);
     }
 
-    serve_blocked(list_key);
+    notify_key(list_key);
 
     return Serializer::serializeInteger(static_cast<int64_t>(lastSize));
   });
@@ -147,10 +152,17 @@ void CommandRouter::register_defaults() {
         return std::string("-ERR timeout is negative\r\n");
       }
 
-      // the list already has an element, pop it right away
-      if (const auto element = storage_engine.lpop(list_key)) {
-        return Serializer::serializeArray({list_key, *element});
-      }
+        auto callback = [&storage_engine, list_key]() -> std::optional<std::string> {
+            auto result = storage_engine.lpop(list_key);
+            if (!result) return std::nullopt;
+            return Serializer::serializeArray({list_key, *result});
+        };
+
+
+        // try to execute the callback immediately to see if the requested data is available
+        if (auto reply = callback()) {
+            return *reply;
+        }
 
       std::optional<std::chrono::system_clock::time_point> deadline {};
 
@@ -160,8 +172,11 @@ void CommandRouter::register_defaults() {
           + std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::duration<double>(timeout));
       }
 
-      blocked_clients_[list_key].push_back(BlockedClient{ .fd = fd, .deadline = deadline });
-
+        std::vector<std::string> watched_keys {list_key};
+        auto client = std::make_shared<BlockedClient>(
+          fd, watched_keys, deadline, Serializer::nullArray, callback, false
+        );
+        block_client(client);
       // no immediate reply, the response is delivered by serve_blocked or tick
       return std::nullopt;
     });
@@ -178,7 +193,7 @@ void CommandRouter::register_defaults() {
         return Serializer::serializeSimpleString(type_name.value().data());
     });
 
-    register_command("XADD", 5, 99, [](StorageEngine& storage_engine, CommandArgs args, int) {
+    register_command("XADD", 5, 99, [this](StorageEngine& storage_engine, CommandArgs args, int) {
 
         const auto& stream_key = args[1];
         const auto& entry_id = args[2];
@@ -194,6 +209,9 @@ void CommandRouter::register_defaults() {
         if (!result.has_value()) {
             return Serializer::serializeSimpleError(result.error());
         }
+
+        // Only notify the stream_key if the add was successful
+        notify_key(stream_key);
 
         return Serializer::serializeBulkString(result.value());
     });
@@ -231,118 +249,206 @@ void CommandRouter::register_defaults() {
     });
 
     // XREAD STREAMS streamA streamB streamC streamD  + + + +
-    register_command("XREAD", 4, 99, [](StorageEngine& storage_engine, CommandArgs args, int) {
-
+    register_command("XREAD", 4, 99, [this](StorageEngine& storage_engine, CommandArgs args, int fd) -> std::optional<std::string> {
         // stream_key stream_id pairs
-        size_t pairs {(args.size() - 2)/2};
 
-        // start from the first pair
-        std::vector<RespValue> response {};
+        double timeout {-1};
+        size_t stream_pairs_offset {2};
 
+        // Check if block is present
+        if (args.size() >= 6 && to_upper(args[1]) == "BLOCK") {
+            try {
+                timeout = std::stod(std::string(args[2]));
+            } catch (const std::exception&) {
+                return std::string("-ERR timeout is not a float\r\n");
+            }
 
-        for (size_t i{2}; i<pairs+2; ++i) {
-            std::vector<RespValue> stream_key_with_entries {};
+            if (timeout < 0) {
+                return std::string("-ERR timeout is negative\r\n");
+            }
 
+            // XREAD BLOCK <block_ms> STREAMS s1 id1 s2 id2 ...
+            stream_pairs_offset += 2;
+        }
+
+        using Streams = std::vector<std::pair<std::string, std::string>>;
+
+        Streams streams {};
+
+        std::vector<std::string> watched_keys {};
+
+        size_t pairs {(args.size() - stream_pairs_offset)/2};
+
+        if ((args.size() - stream_pairs_offset) % 2 !=0) {
+            return Serializer::serializeSimpleError("-ERR invalid number of args");
+        }
+
+        // Process the streams from the command
+        for (size_t i{stream_pairs_offset}; i<pairs+stream_pairs_offset; ++i) {
             const auto& stream_key = args[i];
             const auto& stream_id = args[i+pairs];
 
-            auto entries = storage_engine.xread(stream_key, stream_id);
-
-            if (entries.empty()) {
-                continue;
-            }
-
-            std::vector<RespValue> entries_vec{};
-
-            for (const auto& entry : entries) {
-                std::vector<RespValue> fields_vec{};
-
-                for (const auto& [k, v] : entry->fields) {
-                    fields_vec.push_back(RespValue{k});
-                    fields_vec.push_back(RespValue{variant_to_string(v)});
-                }
-
-                std::vector<RespValue> entry_vec{};
-                entry_vec.push_back(RespValue{entry->id.to_string()});
-                entry_vec.push_back(RespValue{std::move(fields_vec)});
-
-                entries_vec.push_back(RespValue{entry_vec});
-
-            }
-
-            stream_key_with_entries.push_back(RespValue{stream_key});
-            stream_key_with_entries.push_back(RespValue{entries_vec});
-
-            response.push_back(RespValue{std::move(stream_key_with_entries)});
+            streams.emplace_back(stream_key, stream_id);
+            watched_keys.push_back(stream_key);
+            std::cout << "Pushed back key " << stream_key << std::endl;
         }
 
-        return Serializer::serializeArray(RespValue{std::move(response)});
+        auto callback = [&storage_engine, streams]() -> std::optional<std::string> {
+            std::vector<RespValue> result;
+            for (const auto& [key, start_id] : streams) {
+                auto entries = storage_engine.xread(key, start_id);
+                if (!entries.empty()) {
+                    result.push_back(RespValue{build_resp_stream(key, entries)});
+                }
+            }
+            if (result.empty()) return std::nullopt;
+            return Serializer::serializeArray(RespValue{std::move(result)});
+        };
+
+        // Check if data is available right away.
+        if (auto reply = callback()) {
+            return *reply;
+        }
+
+
+        // If there's no blocking, return empty array right away;
+        if (timeout == -1) {
+            std::cout << "No blocking detected, returning right away" << std::endl;
+            return Serializer::nullArray;
+        }
+
+        std::optional<std::chrono::system_clock::time_point> deadline {};
+
+        if (timeout > 0) {
+            deadline = std::chrono::system_clock::now()
+          + std::chrono::milliseconds(static_cast<int64_t>(timeout));
+        }
+
+        auto client = std::make_shared<BlockedClient>(
+            fd, watched_keys, deadline, Serializer::nullArray, callback, false
+        );
+        block_client(client);
+
+        std::cout << "Blocked client " << fd << std::endl;
+
+        return std::nullopt;
     });
 }
 
-void CommandRouter::serve_blocked(const std::string& key) {
-    const auto it = blocked_clients_.find(key);
+void CommandRouter::block_client(std::shared_ptr<BlockedClient> client) {
 
-    if (it == blocked_clients_.end()) {
+    // fd o(1) lookup for client closed event
+    blocked_by_fd_.insert({
+        client->fd,
+        client
+    });
+
+    for (auto &key : client->watched_keys) {
+        std::cout << "Watched key: " << key << std::endl;
+        //std::cerr << "Watching for key " << key << std::endl;
+        if (!blocked_by_key_.contains(key)){
+            blocked_by_key_.insert({key, {client}});
+            std::cout << "Appended client to existent key " << key << std::endl;
+        } else {
+            blocked_by_key_[key].push_back(client);
+            std::cout << "Pushed client " << key << std::endl;
+        }
+    }
+
+}
+
+void CommandRouter::unblock_client(std::shared_ptr<BlockedClient> client) {
+    client->resolved = true;
+
+    for (auto &key: client->watched_keys) {
+        // removed client from each key list
+        std::erase(blocked_by_key_[key], client);
+
+        if (blocked_by_key_[key].empty()) {
+            blocked_by_key_.erase(key);
+        }
+    }
+
+    blocked_by_fd_.erase(client->fd);
+}
+
+void CommandRouter::notify_key(const std::string& key) {
+    auto key_it = blocked_by_key_.find(key);
+
+    std::cerr << "Received notification for key " << key << std::endl;
+
+
+    // key doesn't have blocked clients
+    if (key_it == blocked_by_key_.end()) {
+        std::cerr << "NOTIFY_KEY: Key " << key  << " not existent.";
         return;
     }
 
-    auto& waiters = it->second;
+    std::cerr << "Received notification for key " << key << std::endl;
 
-    // first-blocked-first-served
-    while (!waiters.empty()) {
-        const auto element = storage_engine_.lpop(key);
+    for (auto it = key_it->second.begin(); it != key_it->second.end(); ) {
+        // try to execute callback function and check if returns something
 
-        if (!element.has_value()) {
-            break; // list is empty again, the remaining clients stay blocked
+        std::cout << "Trying to resolve " << it->get()->fd << std::endl;
+
+        auto client = *it++;
+
+        if (client->resolved) {
+            continue;
         }
 
-        const BlockedClient waiter = waiters.front();
-        waiters.pop_front();
-
-        deliver(waiter.fd, Serializer::serializeArray({key, *element}));
-    }
-
-    if (waiters.empty()) {
-        blocked_clients_.erase(it);
+        // if there's a response, deliver it and unblock the client
+        if (auto reply = client->callback()) {
+            std::cout << "Trying to resolve client.. " << client->fd << std::endl;
+            deliver(client->fd, *reply);
+            unblock_client(client);
+        }
     }
 }
 
 void CommandRouter::tick() {
     const auto now = std::chrono::system_clock::now();
 
-    for (auto key_it = blocked_clients_.begin(); key_it != blocked_clients_.end();) {
-        auto& waiters = key_it->second;
+    std::vector<std::shared_ptr<BlockedClient>> expired_clients {};
 
-        for (auto waiter_it = waiters.begin(); waiter_it != waiters.end();) {
-            if (waiter_it->deadline.has_value() and now >= waiter_it->deadline.value()) {
-                deliver(waiter_it->fd, Serializer::serializeNullArray());
-                waiter_it = waiters.erase(waiter_it);
-            } else {
-                ++waiter_it;
-            }
-        }
 
-        if (waiters.empty()) {
-            key_it = blocked_clients_.erase(key_it);
-        } else {
-            ++key_it;
+    // Mark the expired clients
+    for (auto it = blocked_by_fd_.begin(); it!=blocked_by_fd_.end(); ) {
+
+        auto client = *(it++);
+
+        // timeout has expired, return the timeout reply string
+        if (client.second->deadline.has_value() and now >= client.second->deadline.value()) {
+            std::cerr << "Timeout for client " << client.second->fd << ", delivering timeout reply: " << client.second->timeout_reply << std::endl;
+            deliver(client.first, client.second->timeout_reply);
+
+            unblock_client(client.second);
         }
     }
+
+
 }
 
 void CommandRouter::on_client_closed(int fd) {
-    for (auto key_it = blocked_clients_.begin(); key_it != blocked_clients_.end();) {
-        auto& waiters = key_it->second;
+    // for (auto key_it = blocked_by_key_.begin(); key_it != blocked_by_key_.end();) {
+    //     auto& waiters = key_it->second;
+    //
+    //     std::erase_if(waiters, [fd](const BlockedClient& client) { return client.fd == fd; });
+    //
+    //     if (waiters.empty()) {
+    //         key_it = blocked_by_key_.erase(key_it);
+    //     } else {
+    //         ++key_it;
+    //     }
+    // }
 
-        std::erase_if(waiters, [fd](const BlockedClient& client) { return client.fd == fd; });
+    auto it = blocked_by_fd_.find(fd);
 
-        if (waiters.empty()) {
-            key_it = blocked_clients_.erase(key_it);
-        } else {
-            ++key_it;
-        }
+    if (it == blocked_by_fd_.end()) {
+        return;
     }
+
+    unblock_client(it->second);
 }
 
 void CommandRouter::deliver(int fd, const std::string& reply) {

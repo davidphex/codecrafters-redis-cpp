@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <deque>
 #include <functional>
+#include <list>
 #include <optional>
 #include <span>
 #include <string>
@@ -24,6 +25,8 @@ using CommandArgs = std::span<const std::string>;
  */
 using CommandHandler = std::function<std::optional<std::string>(StorageEngine&, CommandArgs, int)>;
 
+using WakeupCallback = std::function<std::optional<std::string>()>;
+
 struct CommandSpec {
     size_t min_args;
     size_t max_args;
@@ -31,8 +34,12 @@ struct CommandSpec {
 };
 
 struct BlockedClient {
-    int fd;
+    int fd; // Identifies the blocked client
+    std::vector<std::string> watched_keys;
     std::optional<std::chrono::system_clock::time_point> deadline; // std::nullopt = timeout 0 (wait forever)
+    std::string timeout_reply;
+    WakeupCallback callback; // the function to execute for fetching data
+    bool resolved=false;
 };
 
 class CommandRouter {
@@ -97,11 +104,9 @@ public:
 private:
     void register_defaults();
 
-    /**
-     * Serves clients blocked on key by popping elements from its list,
-     * first-blocked-first-served, until the list or the waiters run out.
-     */
-    void serve_blocked(const std::string& key);
+    void block_client(std::shared_ptr<BlockedClient> client);
+    void unblock_client(std::shared_ptr<BlockedClient> client);
+    void notify_key(const std::string& key);
 
     void deliver(int fd, const std::string& reply);
 
@@ -113,7 +118,12 @@ private:
 
     StorageEngine& storage_engine_;
     std::unordered_map<std::string, CommandSpec> commands_;
-    std::unordered_map<std::string, std::deque<BlockedClient>> blocked_clients_;
+
+
+    std::unordered_map<std::string, std::list<std::shared_ptr<BlockedClient>>> blocked_by_key_;
+    std::unordered_map<int, std::shared_ptr<BlockedClient>> blocked_by_fd_;
+
+
     DeliveryFunc delivery_;
 };
 

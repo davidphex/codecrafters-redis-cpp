@@ -9,6 +9,36 @@
 #include <expected>
 #include <iostream>
 
+std::vector<RespValue> build_resp_stream(const std::string& stream_key, const std::vector<const Entry*>& entries) {
+    std::vector<RespValue> result {};
+
+    std::vector<RespValue> entries_vec{};
+
+    if (entries.empty()) {
+        return {RespValue{stream_key}};
+    }
+
+    for (const auto& entry : entries) {
+        std::vector<RespValue> fields_vec{};
+
+        for (const auto& [k, v] : entry->fields) {
+            fields_vec.push_back(RespValue{k});
+            fields_vec.push_back(RespValue{variant_to_string(v)});
+        }
+
+        std::vector<RespValue> entry_vec{};
+        entry_vec.push_back(RespValue{entry->id.to_string()});
+        entry_vec.push_back(RespValue{std::move(fields_vec)});
+
+        entries_vec.push_back(RespValue{std::move(entry_vec)});
+    }
+
+    result.push_back(RespValue{stream_key});
+    result.push_back(RespValue{std::move(entries_vec)});
+
+    return result;
+}
+
 bool Stream::append(StreamId id, std::vector<Field> fields) {
     if (!chunks_.empty() && id <= chunks_.back().first_id) {
         return false;
@@ -32,7 +62,7 @@ bool Stream::append(StreamId id, std::vector<Field> fields) {
     return true;
 }
 
-std::vector<const Entry*> Stream::range(StreamId start_id, StreamId stop_id) {
+std::vector<const Entry*> Stream::range(StreamId start_id, StreamId stop_id, bool inclusive) {
     std::vector<const Entry*> result;
 
     if (chunks_.empty() || start_id > stop_id) {
@@ -44,8 +74,8 @@ std::vector<const Entry*> Stream::range(StreamId start_id, StreamId stop_id) {
     // 1. Binary search for the first chunk that could contain start_id (last_id >= start_id)
     auto chunk_it = std::lower_bound(
         chunks_.begin(), chunks_.end(), start_id,
-        [](const ChunkMeta& meta, StreamId id) {
-            return meta.last_id < id;
+        [inclusive](const ChunkMeta& meta, StreamId id) {
+            return inclusive ? meta.last_id < id : meta.last_id <= id;
         }
     );
 
@@ -68,8 +98,8 @@ std::vector<const Entry*> Stream::range(StreamId start_id, StreamId stop_id) {
         // Binary search inside the chunk (only needed for the first chunk, O(1) for the rest)
         auto entry_it = std::lower_bound(
             entries.begin(), entries.end(), start_id,
-            [](const Entry& e, StreamId id) {
-                return e.id < id;
+            [inclusive](const Entry& e, StreamId id) {
+                return inclusive ? e.id < id : e.id<=id;
             }
         );
 
@@ -101,6 +131,10 @@ std::expected<StreamIdRequest, std::string> StreamIdRequest::add_parse(std::stri
     // a-b
     // Both time and sequence is explict
     try {
+        if (dash == std::string_view::npos) {
+            throw std::unexpected("ERR invalid format");
+        }
+
         auto [p1, ec1] = std::from_chars(str.data(), str.data() + dash, ms);
         auto [p2, ec2] = std::from_chars(str.data() + dash + 1, str.data() + str.size(), seq);
 
@@ -121,6 +155,10 @@ std::expected<StreamIdRequest, std::string> StreamIdRequest::add_parse(std::stri
     // a-*
     // Only time is specified, leave sequence number to be resolved
     try {
+        if (dash == std::string_view::npos) {
+            throw std::unexpected("ERR invalid format");
+        }
+
         auto [p1, ec1] = std::from_chars(str.data(), str.data() + dash, ms);
 
         if (ec1 != std::errc{} || p1 != str.data() + dash ) {

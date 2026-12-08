@@ -16,7 +16,7 @@ void StorageEngine::set(std::string_view key, std::string_view value, std::optio
             .expiresAt = std::nullopt
         });
     } else {
-        elements_.emplace(key, RedisObject {
+        elements_.insert_or_assign(std::string(key), RedisObject {
             .value = value.data(),
             .expiresAt = std::chrono::system_clock::now() + expires_in.value()
         });
@@ -295,7 +295,7 @@ std::vector<const Entry *> StorageEngine::xread(std::string_view stream_key, std
             return {};
         }
 
-        auto res = stream->range(*start_id, *stop_id);
+        auto res = stream->range(*start_id, *stop_id, false);
 
         return res;
 

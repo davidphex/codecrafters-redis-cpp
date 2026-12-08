@@ -15,6 +15,8 @@
 #include <variant>
 #include <vector>
 
+#include "../resp/Serializer.h"
+
 using Value = std::variant<int64_t, double, bool, std::string>;
 
 inline std::string variant_to_string(const Value& v) {
@@ -99,10 +101,12 @@ struct ChunkMeta {
 };
 
 
+std::vector<RespValue> build_resp_stream(const std::string& stream_key, const std::vector<const Entry*>& entries);
+
 class Stream {
 public:
     bool append(StreamId id, std::vector<Field> fields);
-    std::vector<const Entry*> range(StreamId start_id, StreamId stop_id);
+    std::vector<const Entry*> range(StreamId start_id, StreamId stop_id, bool inclusive=true);
 
     std::expected<StreamId, std::string> resolve_id(StreamIdRequest stream_id_request);
 
