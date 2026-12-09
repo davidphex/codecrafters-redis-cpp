@@ -1,6 +1,9 @@
 #include <iostream>
 #include <string>
 
+#include "absl/log/initialize.h"
+#include "absl/log/log.h"
+
 #include "CommandRouter.h"
 #include "network/Connection.h"
 #include "network/Server.h"
@@ -12,8 +15,14 @@ int main(int argc, char **argv) {
   std::cout << std::unitbuf;
   std::cerr << std::unitbuf;
 
+
+    absl::InitializeLog();
+
+
   StorageEngine storage_engine;
   CommandRouter command_router(storage_engine);
+
+    LOG(INFO) << "Server starting...";
 
   Server server(6379,
     // OnDataCallback: parse all complete RESP commands in conn.read_buffer()

@@ -342,6 +342,18 @@ void CommandRouter::register_defaults() {
 
         return std::nullopt;
     });
+
+    register_command("INCR", 2, 2, [](StorageEngine& storage_engine, CommandArgs args, int) {
+        const auto& key = args[1];
+
+        auto result = storage_engine.incr(key);
+
+        if (!result) {
+            return Serializer::serializeSimpleError("ERR Invalid numerical value at key");
+        }
+
+        return Serializer::serializeInteger(**result);
+    });
 }
 
 void CommandRouter::block_client(std::shared_ptr<BlockedClient> client) {

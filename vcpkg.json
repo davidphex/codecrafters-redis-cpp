@@ -1,6 +1,12 @@
 {
-  "dependencies" : [ "pthreads", {
-    "name" : "asio",
-    "version>=" : "1.38.2"
-  } ]
+  "dependencies": [
+    {
+      "name": "asio",
+      "version>=": "1.38.2"
+    },
+    "gtest",
+    "pthreads",
+    "abseil"
+  ],
+  "builtin-baseline": "e6d62cc9ce8f8d9687df14521118f2ec3c10ee6a"
 }

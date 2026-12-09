@@ -105,6 +105,13 @@ std::vector<RespValue> build_resp_stream(const std::string& stream_key, const st
 
 class Stream {
 public:
+    Stream() = default;
+    Stream(const Stream&) = delete;
+    Stream& operator=(const Stream&) = delete;
+    Stream(Stream&&) noexcept = default;
+    Stream& operator=(Stream&&) noexcept = default;
+
+
     bool append(StreamId id, std::vector<Field> fields);
     std::vector<const Entry*> range(StreamId start_id, StreamId stop_id, bool inclusive=true);
 

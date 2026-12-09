@@ -6,21 +6,47 @@
 
 #include <filesystem>
 #include <iostream>
+#include <absl/log/log.h>
 
 
 void StorageEngine::set(std::string_view key, std::string_view value, std::optional<std::chrono::milliseconds> expires_in ) {
-    // no expiry time
-    if (!expires_in.has_value()) {
-        elements_.emplace(key, RedisObject {
-            .value = value.data(),
-            .expiresAt = std::nullopt
-        });
-    } else {
-        elements_.insert_or_assign(std::string(key), RedisObject {
-            .value = value.data(),
-            .expiresAt = std::chrono::system_clock::now() + expires_in.value()
-        });
+
+    std::optional<TimePoint> time_to_live {};
+
+    if (expires_in) {
+        time_to_live = std::chrono::system_clock::now() + expires_in.value();
     }
+
+    std::variant<RedisString, RedisInteger> parsed_value {};
+
+    // Try to parse it as an int_64t
+    try {
+        parsed_value = static_cast<int64_t>(std::stod(std::string(value)));
+        //LOG(INFO) << "Successfully parsed int64_t value " << std::get<RedisInteger>(parsed_value) << " for key " << key;
+    } catch (const std::exception&) {
+        parsed_value = std::string(value);
+    }
+
+    RedisObject object = std::visit([&](auto&& val) -> RedisObject {
+            return RedisObject{
+                .value = std::forward<decltype(val)>(val),
+                .expiresAt = time_to_live
+            };
+    }, parsed_value);
+
+    // Check if key already exists
+
+    if (const auto it = elements_.find(key); it != elements_.end()) {
+        LOG(INFO) << "Key " << key << " already set, overwriting...";
+        // Key found, overwrite it regardless of its type
+        elements_[std::string(key)] = std::move(object);
+
+        return;
+    }
+
+    // Key non-existent, insertion necessary
+    elements_.insert_or_assign(std::string(key),  std::move(object));
+
 }
 
 size_t StorageEngine::rpush(std::string_view list_key, std::string_view value) {
@@ -315,12 +341,15 @@ std::optional<StreamId> StorageEngine::last_stream_id(std::string_view stream_ke
 
 
 StorageEngine::GetResult StorageEngine::get(std::string_view key) {
+
+    // Check if key exists
     const auto it = elements_.find(key);
 
     if (it == elements_.end()) {
         return std::nullopt; // Key not found
     }
 
+    // Check if the key has expired
     if (isExpired(it->second)) {
         elements_.erase(it);
         return std::nullopt;
@@ -330,5 +359,29 @@ StorageEngine::GetResult StorageEngine::get(std::string_view key) {
         return std::string_view{*str};
     }
 
+    // Returns error if the value stored at key is not a string
+    return std::unexpected(StorageError::WrongType);
+}
+
+StorageEngine::IncrResult StorageEngine::incr(std::string_view key) {
+
+    // Check if key exists
+    auto it = elements_.find(key);
+
+    if (it == elements_.end()) {
+        // If key doesn't exist, create it, set it to 0, and change the iterator to it
+        it = elements_.insert_or_assign(std::string(key), RedisObject {
+            .value = 0,
+        }).first;
+    }
+
+    // Try to parse value as int64_t
+    if (auto * value = std::get_if<RedisInteger>(&it->second.value)) {
+        *value += 1;
+
+        return *value;
+    }
+
+    // Return wrong type if the key doesn't hold a numerical value
     return std::unexpected(StorageError::WrongType);
 }

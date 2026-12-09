@@ -16,13 +16,15 @@ using TimePoint = std::chrono::system_clock::time_point;
 using RedisString = std::string;
 using RedisList = std::deque<std::string>;
 using RedisStream = Stream;
+using RedisInteger = int64_t;
 
-using RedisValue = std::variant<RedisString, RedisList, RedisStream>;
+using RedisValue = std::variant<RedisString, RedisList, RedisStream, RedisInteger>;
 
 constexpr std::array<std::string_view, std::variant_size_v<RedisValue>> RedisValueTypeNames = {
     "string",
     "list",
     "stream",
+    "integer",
 };
 
 constexpr std::string_view get_type_name(const RedisValue& v) {

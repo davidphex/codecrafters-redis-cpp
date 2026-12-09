@@ -33,12 +33,14 @@ private:
 public:
 
     /**
-     * Sets key value, with possibility of setting expiry time
-     * If key exists, it overwrites the existing one
-     * @param key
-     * @param value
+     * Set key to hold the string value.
+     * If key already holds a value, it is overwritten, regardless of its type.
+     * Any previous time to live associated with the key is discarded on successful SET operation.
+     * @param key The name of the key
+     * @param value The string value to set
+     * @param expires_in Optional: time to expiry in milliseconds
      */
-    void set(std::string_view key, std::string_view value, std::optional<std::chrono::milliseconds> = std::nullopt);
+    void set(std::string_view key, std::string_view value, std::optional<std::chrono::milliseconds> expires_in = std::nullopt);
 
     /**
      * Appends value to end of the list_key list. If list doesn't exist, it creates a new one
@@ -132,8 +134,31 @@ public:
 
     std::optional<StreamId> last_stream_id(std::string_view stream_key);
 
+
     using GetResult = std::expected<std::optional<std::string_view>, StorageError>;
+    /**
+     * Get the value of key. If the key does not exist, nil is returned.
+     * An error is returned if the value stored at key is not a string, because GET only handles string values.
+     * @param key The name of the key.
+     * @return The value of the key, otherwise std::nullopt
+     */
     GetResult get(std::string_view key);
+
+
+    using IncrResult = std::expected<std::optional<int64_t>, StorageError>;
+    /**
+     * Increments the number stored at key by one.
+     * If the key does not exist, it is set to 0 before performing the operation.
+     * An error is returned if the key contains a value of the wrong type or contains a string that can not be represented as integer.
+     * This operation is limited to 64 bit signed integers.
+     * Note: this is a string operation because Redis does not have a dedicated integer type.
+     * The string stored at the key is interpreted as a base-10 64-bit signed integer to execute the operation.
+     * Redis stores integers in their integer representation, so for string values that actually hold an integer,
+     * there is no overhead for storing the string representation of the integer.
+     * @param key The name of the key.
+     * @return Integer reply: the value of the key after the increment.
+     */
+    IncrResult incr(std::string_view key);
 };
 
 
