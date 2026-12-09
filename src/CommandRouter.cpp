@@ -7,6 +7,7 @@
 #include <chrono>
 #include <iostream>
 #include <ranges>
+#include <absl/log/log.h>
 
 #include "resp/Serializer.h"
 
@@ -65,13 +66,8 @@ void CommandRouter::register_defaults() {
 
         const auto value = result.value().value();
 
-        if (const auto* num = std::get_if<RedisInteger>(&value)) {
-            return Serializer::serializeInteger(*num);
-        }
+        return Serializer::serializeBulkString(value);
 
-        if (const auto* str = std::get_if<RedisString>(&value)) {
-            return Serializer::serializeBulkString(*str);
-        }
 
     });
 
@@ -359,6 +355,7 @@ void CommandRouter::register_defaults() {
         auto result = storage_engine.incr(key);
 
         if (!result) {
+            LOG(ERROR) << "Key " << key << " with value " << **result << "isn't numerical";
             return Serializer::serializeSimpleError("ERR Invalid numerical value at key");
         }
 

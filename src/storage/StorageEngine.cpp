@@ -17,22 +17,11 @@ void StorageEngine::set(std::string_view key, std::string_view value, std::optio
         time_to_live = std::chrono::system_clock::now() + expires_in.value();
     }
 
-    std::variant<RedisString, RedisInteger> parsed_value {};
 
-    // Try to parse it as an int_64t
-    try {
-        parsed_value = static_cast<int64_t>(std::stod(std::string(value)));
-        LOG(INFO) << "Successfully parsed int64_t value " << std::get<RedisInteger>(parsed_value) << " for key " << key;
-    } catch (const std::exception&) {
-        parsed_value = std::string(value);
-    }
-
-    RedisObject object = std::visit([&](auto&& val) -> RedisObject {
-            return RedisObject{
-                .value = std::forward<decltype(val)>(val),
-                .expiresAt = time_to_live
-            };
-    }, parsed_value);
+    auto object = RedisObject {
+        .value = std::string(value),
+        .expiresAt = time_to_live
+    };
 
     // Check if key already exists
 
@@ -360,11 +349,6 @@ StorageEngine::GetResult StorageEngine::get(std::string_view key) {
         return *str;
     }
 
-    if (const auto* num = std::get_if<RedisInteger>(&it->second.value)) {
-        LOG(INFO) << "Found numerical value " << *num << " at key " << key;
-        return *num;
-    }
-
     // Returns error if the value stored at key is not a string
     LOG(INFO) << "Stream key " << key << "is existent, but has wrong type";
     return std::unexpected(StorageError::WrongType);
@@ -378,15 +362,26 @@ StorageEngine::IncrResult StorageEngine::incr(std::string_view key) {
     if (it == elements_.end()) {
         // If key doesn't exist, create it, set it to 0, and change the iterator to it
         it = elements_.insert_or_assign(std::string(key), RedisObject {
-            .value = 0,
+            .value = std::string("1"),
         }).first;
+
+        return 1;
     }
 
-    // Try to parse value as int64_t
-    if (auto * value = std::get_if<RedisInteger>(&it->second.value)) {
-        *value += 1;
+    if (auto * value = std::get_if<RedisString>(&it->second.value)){
+        // Try to parse it as an int_64t
+        try {
+            auto parsed_value = static_cast<RedisInteger>(std::stod(*value));
 
-        return *value;
+            parsed_value += 1;
+
+            *value = std::to_string(parsed_value);
+
+            return parsed_value;
+        } catch (const std::exception&) {
+            // Key found, but non-numerical type was found
+            return std::unexpected(StorageError::WrongType);
+        }
     }
 
     // Return wrong type if the key doesn't hold a numerical value

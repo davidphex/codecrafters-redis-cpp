@@ -135,7 +135,7 @@ public:
     std::optional<StreamId> last_stream_id(std::string_view stream_key);
 
 
-    using GetResult = std::expected<std::optional<std::variant<RedisInteger, RedisString>>, StorageError>;
+    using GetResult = std::expected<std::optional<RedisString>, StorageError>;
     /**
      * Get the value of key. If the key does not exist, nil is returned.
      * An error is returned if the value stored at key is not a string, because GET only handles string values.
@@ -145,7 +145,7 @@ public:
     GetResult get(std::string_view key);
 
 
-    using IncrResult = std::expected<std::optional<int64_t>, StorageError>;
+    using IncrResult = std::expected<std::optional<RedisInteger>, StorageError>;
     /**
      * Increments the number stored at key by one.
      * If the key does not exist, it is set to 0 before performing the operation.

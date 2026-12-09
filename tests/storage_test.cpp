@@ -41,7 +41,7 @@ TEST(SetTest, SetOverwritesExistingKey) {
     // Assert
     ASSERT_TRUE(value.has_value());
 
-    EXPECT_EQ(std::get<RedisString>(**value), std::string("blueberries"));
+    EXPECT_EQ(**value, std::string("blueberries"));
 }
 
 TEST(IncrTest, IncrementNonExistingKey) {
