@@ -51,17 +51,27 @@ void CommandRouter::register_defaults() {
       return Serializer::serializeSimpleString("OK");
     });
 
-    register_command("GET", 2, 2,[](StorageEngine& storage_engine, CommandArgs args, int) {
+    register_command("GET", 2, 2,[](StorageEngine& storage_engine, CommandArgs args, int) -> std::string {
 
-      auto result = storage_engine.get(args[1].data());
+        auto result = storage_engine.get(args[1].data());
 
-      if (!result.has_value())
-        return Serializer::serializeBulkString(std::nullopt);
+        // error
+        if (!result)
+            return Serializer::serializeBulkString(std::nullopt);
 
-      if (!result->has_value())
-        return Serializer::serializeBulkString(std::nullopt);
+        // non-existent key
+        if (!result.value())
+            return Serializer::serializeBulkString(std::nullopt);
 
-      return Serializer::serializeBulkString(result.value());
+        const auto value = result.value().value();
+
+        if (const auto* num = std::get_if<RedisInteger>(&value)) {
+            return Serializer::serializeInteger(*num);
+        }
+
+        if (const auto* str = std::get_if<RedisString>(&value)) {
+            return Serializer::serializeBulkString(*str);
+        }
 
     });
 

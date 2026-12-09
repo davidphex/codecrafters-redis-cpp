@@ -22,7 +22,7 @@ void StorageEngine::set(std::string_view key, std::string_view value, std::optio
     // Try to parse it as an int_64t
     try {
         parsed_value = static_cast<int64_t>(std::stod(std::string(value)));
-        //LOG(INFO) << "Successfully parsed int64_t value " << std::get<RedisInteger>(parsed_value) << " for key " << key;
+        LOG(INFO) << "Successfully parsed int64_t value " << std::get<RedisInteger>(parsed_value) << " for key " << key;
     } catch (const std::exception&) {
         parsed_value = std::string(value);
     }
@@ -356,10 +356,17 @@ StorageEngine::GetResult StorageEngine::get(std::string_view key) {
     }
 
     if (const auto* str = std::get_if<RedisString>(&it->second.value)) {
-        return std::string_view{*str};
+        LOG(INFO) << "Found string value " << *str << " at key " << key;
+        return *str;
+    }
+
+    if (const auto* num = std::get_if<RedisInteger>(&it->second.value)) {
+        LOG(INFO) << "Found numerical value " << *num << " at key " << key;
+        return *num;
     }
 
     // Returns error if the value stored at key is not a string
+    LOG(INFO) << "Stream key " << key << "is existent, but has wrong type";
     return std::unexpected(StorageError::WrongType);
 }
 
