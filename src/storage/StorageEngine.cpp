@@ -360,6 +360,7 @@ StorageEngine::IncrResult StorageEngine::incr(std::string_view key) {
     auto it = elements_.find(key);
 
     if (it == elements_.end()) {
+        LOG(INFO) << "Creating key " << key << " with value 1";
         // If key doesn't exist, create it, set it to 0, and change the iterator to it
         it = elements_.insert_or_assign(std::string(key), RedisObject {
             .value = std::string("1"),
@@ -371,6 +372,7 @@ StorageEngine::IncrResult StorageEngine::incr(std::string_view key) {
     if (auto * value = std::get_if<RedisString>(&it->second.value)){
         // Try to parse it as an int_64t
         try {
+            LOG(INFO) << "Trying to parse " << *value;
             auto parsed_value = static_cast<RedisInteger>(std::stod(*value));
 
             parsed_value += 1;

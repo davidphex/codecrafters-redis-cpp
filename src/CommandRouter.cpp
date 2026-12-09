@@ -354,9 +354,8 @@ void CommandRouter::register_defaults() {
 
         auto result = storage_engine.incr(key);
 
-        if (!result) {
-            LOG(ERROR) << "Key " << key << " with value " << **result << "isn't numerical";
-            return Serializer::serializeSimpleError("ERR Invalid numerical value at key");
+        if (!result.has_value() or !result->has_value()) {
+            return Serializer::serializeSimpleError("ERR value is not an integer or out of range");
         }
 
         return Serializer::serializeInteger(**result);
