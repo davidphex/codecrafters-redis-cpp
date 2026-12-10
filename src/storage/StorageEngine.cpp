@@ -29,12 +29,13 @@ void StorageEngine::set(std::string_view key, std::string_view value, std::optio
         LOG(INFO) << "Key " << key << " already set, overwriting...";
         // Key found, overwrite it regardless of its type
         elements_[std::string(key)] = std::move(object);
-
+        touch_key(key);
         return;
     }
 
     // Key non-existent, insertion necessary
     elements_.insert_or_assign(std::string(key),  std::move(object));
+    touch_key(key);
 
 }
 
@@ -50,12 +51,14 @@ size_t StorageEngine::rpush(std::string_view list_key, std::string_view value) {
                 .expiresAt = std::nullopt
             }
         );
+        touch_key(list_key);
         return 1;
     }
 
     // when adding, check for it to be a list
     if (auto* list= std::get_if<RedisList>(&it->second.value)) {
         list->emplace_back(value);
+        touch_key(list_key);
         return list->size();
     }
 
@@ -75,12 +78,14 @@ size_t StorageEngine::lpush(std::string_view list_key, std::string_view value) {
                 .expiresAt = std::nullopt
             }
         );
+        touch_key(list_key);
         return 1;
     }
 
     // when adding, check for it to be a list
     if (auto* list= std::get_if<RedisList>(&it->second.value)) {
         list->emplace_front(value);
+        touch_key(list_key);
         return list->size();
     }
 
@@ -169,6 +174,7 @@ std::optional<std::string> StorageEngine::lpop(std::string_view list_key) {
 
         auto firstElement = list->front();
         list->pop_front();
+        touch_key(list_key);
         return firstElement;
     }
 
@@ -197,6 +203,8 @@ std::vector<std::string> StorageEngine::lpop(std::string_view list_key, size_t n
             result.emplace_back(list->front());
             list->pop_front();
         }
+
+        touch_key(list_key);
 
         return result;
     }
@@ -242,6 +250,8 @@ StorageEngine::XAddResult StorageEngine::xadd(std::string_view stream_key, std::
         // Append the key value pairs to the stream
         if (stream->append(stream_id.value(), std::move(fields))) {
             std::cerr << "All good, generated stream id: " << stream_id->to_string() << std::endl;
+
+            touch_key(stream_key);
 
             return stream_id->to_string();
         }
@@ -366,6 +376,8 @@ StorageEngine::IncrResult StorageEngine::incr(std::string_view key) {
             .value = std::string("1"),
         }).first;
 
+        touch_key(key);
+
         return 1;
     }
 
@@ -378,6 +390,8 @@ StorageEngine::IncrResult StorageEngine::incr(std::string_view key) {
             parsed_value += 1;
 
             *value = std::to_string(parsed_value);
+
+            touch_key(key);
 
             return parsed_value;
         } catch (const std::exception&) {

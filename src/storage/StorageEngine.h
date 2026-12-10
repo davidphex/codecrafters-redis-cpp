@@ -8,6 +8,7 @@
 #include <functional>
 #include <string>
 #include <unordered_map>
+#include <absl/log/log.h>
 
 #include "RedisObject.h"
 
@@ -34,7 +35,13 @@ private:
     }
 
     void touch_key(std::string_view key) {
-        if (on_key_modified_) on_key_modified_(key);
+        if (on_key_modified_) {
+            try {
+                on_key_modified_(key);
+            } catch (const std::exception&e ) {
+                LOG(ERROR) << e.what();
+            }
+        }
     }
 
     KeyModifiedCallback on_key_modified_;

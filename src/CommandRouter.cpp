@@ -7,6 +7,7 @@
 #include <chrono>
 #include <iostream>
 #include <ranges>
+#include <set>
 #include <absl/log/log.h>
 
 #include "resp/Serializer.h"
@@ -376,6 +377,22 @@ void CommandRouter::register_defaults() {
         if (queue_it == command_queues_.end())
            return Serializer::serializeSimpleError("ERR EXEC without MULTI");
 
+        // If any keys that the client was WATCHING were modified, abort the transaction
+        if (auto it = clients_.find(fd); it!=clients_.end() && it->second.watched_key_dirty) {
+            // discard the queued commands
+            command_queues_.erase(fd);
+
+            // clear the watched keys
+
+            for (auto &watch_key : it->second.watched_keys) {
+                watched_keys_.erase(watch_key);
+            }
+
+            clients_.erase(fd);
+
+            return Serializer::nullArray;
+        }
+
         std::string result {};
 
         std::vector<std::string> fun_responses {};
@@ -416,6 +433,30 @@ void CommandRouter::register_defaults() {
 
 
     register_command("WATCH", 2,2, [this](StorageEngine& storage_engine, CommandArgs args, int fd) -> std::string {
+
+        // client state doesn't exist
+        if (auto it = clients_.find(fd); it == clients_.end()) {
+            clients_.insert({
+                fd,
+                ClientState {
+                    .in_multi = false,
+                    .watched_key_dirty = false,
+                    .watched_keys = {args[1]}
+                }
+            });
+        } else {
+            // client state already exists, update only watched keys
+
+            it->second.watched_keys.insert(args[1]);
+        }
+
+        // update the watched_keys_ reverse map as well
+
+        if (auto it = watched_keys_.find(args[1]); it!=watched_keys_.end()) {
+            it->second.insert(fd);
+        } else {
+            watched_keys_.insert({args[1], {fd}});
+        }
 
         return Serializer::serializeSimpleString("OK");
     });
@@ -506,6 +547,27 @@ void CommandRouter::create_queue(int fd) {
 
 bool CommandRouter::is_transaction_context_command(std::string_view cmd) {
     return cmd == "EXEC" || cmd == "DISCARD";
+}
+
+void CommandRouter::mark_watched_key_dirty(std::string_view key) {
+    // invalid key
+    if (key.empty()) {
+        return;
+    }
+
+    LOG(INFO) << "Marking key " << key;
+
+    auto it = watched_keys_.find(std::string(key));
+
+    if (it == watched_keys_.end()) {
+        LOG(INFO) << "Key " << key << " isn't being watched currently.";
+        return; // Key isn't currently watched
+    }
+
+    for (auto fd : it->second) {
+        clients_.at(fd).watched_key_dirty = true;
+        LOG(INFO) << "Marked watched_key_dirty for client " << fd;
+    }
 }
 
 

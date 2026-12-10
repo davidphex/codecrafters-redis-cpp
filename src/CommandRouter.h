@@ -14,6 +14,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <absl/log/log.h>
 
 #include "storage/StorageEngine.h"
 
@@ -43,6 +44,13 @@ struct BlockedClient {
     bool resolved=false;
 };
 
+struct ClientState {
+    bool in_multi = false;
+    bool watched_key_dirty = false;
+    std::unordered_set<std::string> watched_keys;
+    //std::vector<CommandArgs> queued_commands;
+};
+
 class CommandRouter {
 public:
     // Pushes a reply to an arbitrary connection (owned by the Server)
@@ -50,6 +58,11 @@ public:
 
     explicit CommandRouter(StorageEngine& storage_engine): storage_engine_(storage_engine) {
         register_defaults();
+
+        storage_engine_.set_on_key_modified([this](std::string_view key) {
+            LOG(INFO) << "Trying to mark key " << key;
+            mark_watched_key_dirty(key);
+        });
     }
 
     void set_delivery_callback(DeliveryFunc func) {
@@ -104,6 +117,9 @@ public:
             return Serializer::serializeSimpleString("QUEUED");
         }
         // 3. Dispatch to the handler
+
+        LOG(INFO) << "Executing command " << cmd;
+
         return spec.handler(storage_engine_, args, fd);
     }
 
@@ -128,7 +144,9 @@ private:
 
     void create_queue(int fd);
 
-    static bool is_transaction_context_command(std::string_view) ;
+    static bool is_transaction_context_command(std::string_view);
+
+    void mark_watched_key_dirty(std::string_view);
 
     void deliver(int fd, const std::string& reply);
 
@@ -147,6 +165,8 @@ private:
 
     std::unordered_map<int, std::list<CommandCallback>> command_queues_;
 
+    std::unordered_map<int, ClientState> clients_;
+    std::unordered_map<std::string, std::unordered_set<int>> watched_keys_;
 
     DeliveryFunc delivery_;
 };
