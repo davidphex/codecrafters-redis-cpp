@@ -89,6 +89,9 @@ public:
         // Check if there's a command queue for the client and the command isn't a transaction context command (EXEC, DISCARD, etc.)
         if (auto queue_it = command_queues_.find(fd); !is_transaction_context_command(cmd)  && queue_it != command_queues_.end()) {
 
+            if (cmd == "WATCH")
+                return Serializer::serializeSimpleError("ERR WATCH inside MULTI is not allowed");
+
             // if there's a queue, don't execute the command, queue it
             std::vector<std::string> owned_args(args.begin(), args.end());
 
