@@ -371,20 +371,26 @@ void CommandRouter::register_defaults() {
     register_command("EXEC", 1,1,[this](StorageEngine& storage_engine, CommandArgs args, int fd) -> std::string {
         // Check if there's a queue for the client
 
-       auto queue_it = command_queues_.find(fd);
+        auto queue_it = command_queues_.find(fd);
 
-       if (queue_it == command_queues_.end())
+        if (queue_it == command_queues_.end())
            return Serializer::serializeSimpleError("ERR EXEC without MULTI");
 
-       for (auto &func : queue_it->second) {
-           std::invoke(func);
-       }
+        std::string response {};
 
-       // Clear the queue after invoking all functions
+        if (queue_it->second.empty()) {
+            response = Serializer::emptyArray;
+        }
 
-       command_queues_.erase(fd);
+        for (auto &func : queue_it->second) {
+               std::invoke(func);
+        }
 
-       return Serializer::serializeSimpleString("OK");
+        // Clear the queue after invoking all functions
+
+        command_queues_.erase(fd);
+
+        return response;
 
     });
 }

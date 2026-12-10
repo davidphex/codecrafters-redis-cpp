@@ -19,6 +19,7 @@ private:
 public:
     static constexpr std::string nullBulkString = "$-1\r\n";
     static constexpr std::string nullArray = "*-1\r\n";
+    static constexpr std::string emptyArray  = "*0\r\n";
 
     Serializer() = default;
     ~Serializer() = default;
