@@ -451,7 +451,7 @@ void CommandRouter::register_defaults() {
                 ClientState {
                     .in_multi = false,
                     .watched_key_dirty = false,
-                    .watched_keys = keys,
+                    .watched_keys = std::move(keys),
                 }
             });
         } else {
@@ -459,6 +459,23 @@ void CommandRouter::register_defaults() {
             it->second.watched_keys.insert(keys.begin(), keys.end());
         }
 
+
+        return Serializer::serializeSimpleString("OK");
+    });
+
+    register_command("UNWATCH", 1,1, [this](StorageEngine& storage_engine, CommandArgs args, int fd) -> std::string {
+
+        auto it = clients_.find(fd);
+
+        if (it == clients_.end()) {
+            LOG(INFO) << "Client " << fd << " doesn't watch any keys.";
+            return Serializer::serializeSimpleString("OK");
+        }
+
+        for (auto& keys = it->second.watched_keys; auto &key : keys)
+            watched_keys_[key].erase(fd);
+
+        clients_.erase(fd);
 
         return Serializer::serializeSimpleString("OK");
     });
