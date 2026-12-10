@@ -52,6 +52,9 @@ public:
     static std::string serializeArray(const RespValue&);
     static std::string serializeArray(const std::vector<std::string>&);
 
+    // serializes already serialized strings into a serialized array
+    static std::string serializeRespArray(const std::vector<std::string>&);
+
 
     /**
      * RESP2 null array, sent when BLPOP times out

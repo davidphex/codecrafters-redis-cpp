@@ -75,6 +75,23 @@ std::string Serializer::serializeArray(const std::vector<std::string> &elements)
     return oss.str();
 }
 
+std::string Serializer::serializeRespArray(const std::vector<std::string> &elements) {
+    std::ostringstream oss {};
+
+    if (elements.empty()) {
+        oss << "*0\r\n";
+
+        return oss.str();
+    }
+
+    oss << "*" << elements.size() << "\r\n";
+    for (const auto & element : elements) {
+        oss << element;
+    }
+
+    return oss.str();
+}
+
 std::string Serializer::serializeNullArray() {
     return std::string(nullArray);
 }

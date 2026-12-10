@@ -376,21 +376,28 @@ void CommandRouter::register_defaults() {
         if (queue_it == command_queues_.end())
            return Serializer::serializeSimpleError("ERR EXEC without MULTI");
 
-        std::string response {};
+        std::string result {};
 
-        if (queue_it->second.empty()) {
-            response = Serializer::emptyArray;
+        std::vector<std::string> fun_responses {};
+        for (auto &func : queue_it->second) {
+            auto r = std::invoke(func);
+
+            if (!r) continue;
+
+            fun_responses.emplace_back(*r);
         }
 
-        for (auto &func : queue_it->second) {
-               std::invoke(func);
+        if (fun_responses.empty()) {
+            result = Serializer::emptyArray;
+        } else {
+            result = Serializer::serializeRespArray(fun_responses);
         }
 
         // Clear the queue after invoking all functions
 
         command_queues_.erase(fd);
 
-        return response;
+        return result;
 
     });
 }
