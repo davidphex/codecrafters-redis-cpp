@@ -400,6 +400,19 @@ void CommandRouter::register_defaults() {
         return result;
 
     });
+
+    register_command("DISCARD", 1,1,[this](StorageEngine& storage_engine, CommandArgs args, int fd) -> std::string {
+
+        auto it = command_queues_.find(fd);
+
+        if (it == command_queues_.end())
+            return Serializer::serializeSimpleError("ERR DISCARD without MULTI");
+
+        // if the client had a command queue, remove it
+        command_queues_.erase(fd);
+
+        return Serializer::serializeSimpleString("OK");
+     });
 }
 
 void CommandRouter::block_client(std::shared_ptr<BlockedClient> client) {
@@ -483,6 +496,10 @@ void CommandRouter::create_queue(int fd) {
     }
 
     command_queues_.insert({fd, {}});
+}
+
+bool CommandRouter::is_transaction_context_command(std::string_view cmd) {
+    return cmd == "EXEC" || cmd == "DISCARD";
 }
 
 

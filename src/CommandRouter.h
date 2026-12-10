@@ -85,8 +85,8 @@ public:
             return "-ERR wrong number of arguments for '" + cmd + "' command\r\n";
         }
 
-        // Check if there's a command queue for the client and the command isn't EXEC
-        if (auto queue_it = command_queues_.find(fd); cmd != "EXEC" && queue_it != command_queues_.end()) {
+        // Check if there's a command queue for the client and the command isn't a transaction context command (EXEC, DISCARD, etc.)
+        if (auto queue_it = command_queues_.find(fd); !is_transaction_context_command(cmd)  && queue_it != command_queues_.end()) {
 
             // if there's a queue, don't execute the command, queue it
             std::vector<std::string> owned_args(args.begin(), args.end());
@@ -123,6 +123,8 @@ private:
     void notify_key(const std::string& key);
 
     void create_queue(int fd);
+
+    static bool is_transaction_context_command(std::string_view) ;
 
     void deliver(int fd, const std::string& reply);
 
