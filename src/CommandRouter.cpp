@@ -603,6 +603,18 @@ void CommandRouter::on_client_closed(int fd) {
         // if the client had a command queue, remove it
         command_queues_.erase(fd);
     }
+
+    // remove client from clients_ and cleanup watched keys
+
+    if (auto it = clients_.find(fd); it != clients_.end()) {
+
+        for (auto &key : it->second.watched_keys) {
+            watched_keys_.at(key).erase(fd);
+        }
+
+        clients_.erase(fd);
+
+    }
 }
 
 void CommandRouter::deliver(int fd, const std::string& reply) {
