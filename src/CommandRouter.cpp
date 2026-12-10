@@ -367,6 +367,26 @@ void CommandRouter::register_defaults() {
 
         return Serializer::serializeSimpleString("OK");
     });
+
+    register_command("EXEC", 1,1,[this](StorageEngine& storage_engine, CommandArgs args, int fd) -> std::string {
+        // Check if there's a queue for the client
+
+       auto queue_it = command_queues_.find(fd);
+
+       if (queue_it == command_queues_.end())
+           return Serializer::serializeSimpleError("ERR EXEC without MULTI");
+
+       for (auto &func : queue_it->second) {
+           std::invoke(func);
+       }
+
+       // Clear the queue after invoking all functions
+
+       command_queues_.erase(fd);
+
+       return Serializer::serializeSimpleString("OK");
+
+    });
 }
 
 void CommandRouter::block_client(std::shared_ptr<BlockedClient> client) {

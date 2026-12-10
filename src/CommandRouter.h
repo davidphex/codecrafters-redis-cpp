@@ -85,25 +85,8 @@ public:
             return "-ERR wrong number of arguments for '" + cmd + "' command\r\n";
         }
 
-        // Check if there's a command queue for the client
-        if (auto queue_it = command_queues_.find(fd); queue_it != command_queues_.end()) {
-
-            // check if the current command is EXEC, if so, execute the entire queue
-
-            if (cmd == "EXEC") {
-
-                for (auto &func : queue_it->second) {
-                    std::invoke(func);
-                }
-
-                // Clear the queue after invoking all functions
-
-                ++queue_it; // advance the iterator to prevent invalid memory access
-
-                command_queues_.erase(fd);
-
-                return Serializer::serializeSimpleString("OK");
-            }
+        // Check if there's a command queue for the client and the command isn't EXEC
+        if (auto queue_it = command_queues_.find(fd); cmd != "EXEC" && queue_it != command_queues_.end()) {
 
             // if there's a queue, don't execute the command, queue it
             std::vector<std::string> owned_args(args.begin(), args.end());
