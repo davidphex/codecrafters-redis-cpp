@@ -360,6 +360,13 @@ void CommandRouter::register_defaults() {
 
         return Serializer::serializeInteger(**result);
     });
+
+    register_command("MULTI",  1, 1, [this](StorageEngine& storage_engine, CommandArgs args, int fd) -> std::string {
+
+        create_queue(fd);
+
+        return Serializer::serializeSimpleString("OK");
+    });
 }
 
 void CommandRouter::block_client(std::shared_ptr<BlockedClient> client) {
@@ -434,6 +441,18 @@ void CommandRouter::notify_key(const std::string& key) {
     }
 }
 
+void CommandRouter::create_queue(int fd) {
+    auto it = command_queues_.find(fd);
+
+    if (it != command_queues_.end()) {
+        // fd already has a command queue, return
+        return;
+    }
+
+    command_queues_.insert({fd, {}});
+}
+
+
 void CommandRouter::tick() {
     const auto now = std::chrono::system_clock::now();
 
@@ -458,25 +477,14 @@ void CommandRouter::tick() {
 }
 
 void CommandRouter::on_client_closed(int fd) {
-    // for (auto key_it = blocked_by_key_.begin(); key_it != blocked_by_key_.end();) {
-    //     auto& waiters = key_it->second;
-    //
-    //     std::erase_if(waiters, [fd](const BlockedClient& client) { return client.fd == fd; });
-    //
-    //     if (waiters.empty()) {
-    //         key_it = blocked_by_key_.erase(key_it);
-    //     } else {
-    //         ++key_it;
-    //     }
-    // }
-
-    auto it = blocked_by_fd_.find(fd);
-
-    if (it == blocked_by_fd_.end()) {
-        return;
+    if (auto it = blocked_by_fd_.find(fd); it != blocked_by_fd_.end()) {
+        unblock_client(it->second);
     }
 
-    unblock_client(it->second);
+    if (auto it = command_queues_.find(fd); it != command_queues_.end()) {
+        // if the client had a command queue, remove it
+        command_queues_.erase(fd);
+    }
 }
 
 void CommandRouter::deliver(int fd, const std::string& reply) {

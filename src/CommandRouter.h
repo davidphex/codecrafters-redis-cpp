@@ -25,7 +25,7 @@ using CommandArgs = std::span<const std::string>;
  */
 using CommandHandler = std::function<std::optional<std::string>(StorageEngine&, CommandArgs, int)>;
 
-using WakeupCallback = std::function<std::optional<std::string>()>;
+using CommandCallback = std::function<std::optional<std::string>()>;
 
 struct CommandSpec {
     size_t min_args;
@@ -38,7 +38,7 @@ struct BlockedClient {
     std::vector<std::string> watched_keys;
     std::optional<std::chrono::system_clock::time_point> deadline; // std::nullopt = timeout 0 (wait forever)
     std::string timeout_reply;
-    WakeupCallback callback; // the function to execute for fetching data
+    CommandCallback callback; // the function to execute for fetching data
     bool resolved=false;
 };
 
@@ -85,6 +85,37 @@ public:
             return "-ERR wrong number of arguments for '" + cmd + "' command\r\n";
         }
 
+        // Check if there's a command queue for the client
+        if (auto queue_it = command_queues_.find(fd); queue_it != command_queues_.end()) {
+
+            // check if the current command is EXEC, if so, execute the entire queue
+
+            if (cmd == "EXEC") {
+
+                for (auto &func : queue_it->second) {
+                    std::invoke(func);
+                }
+
+                // Clear the queue after invoking all functions
+
+                ++queue_it; // advance the iterator to prevent invalid memory access
+
+                command_queues_.erase(fd);
+
+                return Serializer::serializeSimpleString("OK");
+            }
+
+            // if there's a queue, don't execute the command, queue it
+            std::vector<std::string> owned_args(args.begin(), args.end());
+
+            auto task = [this, owned_args = std::move(owned_args), fd, &spec]() -> std::optional<std::string> {
+                return std::invoke(spec.handler, storage_engine_, owned_args, fd);
+            };
+
+            command_queues_[fd].emplace_back(std::move(task));
+
+            return Serializer::serializeSimpleString("QUEUED");
+        }
         // 3. Dispatch to the handler
         return spec.handler(storage_engine_, args, fd);
     }
@@ -108,6 +139,8 @@ private:
     void unblock_client(std::shared_ptr<BlockedClient> client);
     void notify_key(const std::string& key);
 
+    void create_queue(int fd);
+
     void deliver(int fd, const std::string& reply);
 
     static std::string to_upper(std::string_view sv) {
@@ -122,6 +155,9 @@ private:
 
     std::unordered_map<std::string, std::list<std::shared_ptr<BlockedClient>>> blocked_by_key_;
     std::unordered_map<int, std::shared_ptr<BlockedClient>> blocked_by_fd_;
+
+
+    std::unordered_map<int, std::list<CommandCallback>> command_queues_;
 
 
     DeliveryFunc delivery_;
