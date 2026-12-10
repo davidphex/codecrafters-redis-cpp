@@ -432,7 +432,17 @@ void CommandRouter::register_defaults() {
     });
 
 
-    register_command("WATCH", 2,2, [this](StorageEngine& storage_engine, CommandArgs args, int fd) -> std::string {
+    register_command("WATCH", 2,99, [this](StorageEngine& storage_engine, CommandArgs args, int fd) -> std::string {
+
+        std::unordered_set<std::string> keys {};
+
+        // Copy all the keys given as args in a set
+        std::copy(args.begin()+1, args.end(), std::inserter(keys, keys.end()));
+
+
+        // update the watched_keys_ reverse map as well
+        for (auto &key : keys)
+            watched_keys_[key].insert(fd);
 
         // client state doesn't exist
         if (auto it = clients_.find(fd); it == clients_.end()) {
@@ -441,22 +451,14 @@ void CommandRouter::register_defaults() {
                 ClientState {
                     .in_multi = false,
                     .watched_key_dirty = false,
-                    .watched_keys = {args[1]}
+                    .watched_keys = keys,
                 }
             });
         } else {
             // client state already exists, update only watched keys
-
-            it->second.watched_keys.insert(args[1]);
+            it->second.watched_keys.insert(keys.begin(), keys.end());
         }
 
-        // update the watched_keys_ reverse map as well
-
-        if (auto it = watched_keys_.find(args[1]); it!=watched_keys_.end()) {
-            it->second.insert(fd);
-        } else {
-            watched_keys_.insert({args[1], {fd}});
-        }
 
         return Serializer::serializeSimpleString("OK");
     });
@@ -554,6 +556,7 @@ void CommandRouter::mark_watched_key_dirty(std::string_view key) {
     if (key.empty()) {
         return;
     }
+
 
     LOG(INFO) << "Marking key " << key;
 
