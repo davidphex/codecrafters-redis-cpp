@@ -419,14 +419,19 @@ void CommandRouter::register_defaults() {
     });
 
     register_command("DISCARD", 1,1,[this](StorageEngine& storage_engine, CommandArgs args, int fd) -> std::string {
-
-        auto it = command_queues_.find(fd);
-
-        if (it == command_queues_.end())
+        if (auto it = command_queues_.find(fd); it == command_queues_.end())
             return Serializer::serializeSimpleError("ERR DISCARD without MULTI");
 
         // if the client had a command queue, remove it
         command_queues_.erase(fd);
+
+        // clear the watched keys
+        if (auto it = clients_.find(fd); it!=clients_.end()) {
+            for (auto &watch_key : it->second.watched_keys) {
+                watched_keys_.erase(watch_key);
+            }
+            clients_.erase(fd);
+        }
 
         return Serializer::serializeSimpleString("OK");
     });
