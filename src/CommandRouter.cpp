@@ -412,7 +412,13 @@ void CommandRouter::register_defaults() {
         command_queues_.erase(fd);
 
         return Serializer::serializeSimpleString("OK");
-     });
+    });
+
+
+    register_command("WATCH", 2,2, [this](StorageEngine& storage_engine, CommandArgs args, int fd) -> std::string {
+
+        return Serializer::serializeSimpleString("OK");
+    });
 }
 
 void CommandRouter::block_client(std::shared_ptr<BlockedClient> client) {

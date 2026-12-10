@@ -52,6 +52,9 @@ int main(int argc, char **argv) {
       command_router.on_client_closed(fd);
   });
 
+    //  storage_engine.set_on_key_modified([&](std::string_view key) {
+    //     mark_watched_key_dirty(key);
+    // });
   server.run();
 
   return 0;

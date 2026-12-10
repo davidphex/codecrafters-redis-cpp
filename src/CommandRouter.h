@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "storage/StorageEngine.h"
 
@@ -140,7 +141,6 @@ private:
 
     std::unordered_map<std::string, std::list<std::shared_ptr<BlockedClient>>> blocked_by_key_;
     std::unordered_map<int, std::shared_ptr<BlockedClient>> blocked_by_fd_;
-
 
     std::unordered_map<int, std::list<CommandCallback>> command_queues_;
 

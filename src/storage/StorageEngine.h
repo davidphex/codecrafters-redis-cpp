@@ -5,6 +5,7 @@
 #ifndef REDIS_STARTER_CPP_STORAGE_H
 #define REDIS_STARTER_CPP_STORAGE_H
 #include <expected>
+#include <functional>
 #include <string>
 #include <unordered_map>
 
@@ -21,6 +22,8 @@ struct StringHash {
     }
 };
 
+using KeyModifiedCallback = std::function<void(std::string_view)>;
+
 class StorageEngine {
 private:
 
@@ -29,6 +32,12 @@ private:
     static bool isExpired(const RedisObject& object) {
         return object.expiresAt.has_value() and std::chrono::system_clock::now() >= object.expiresAt.value();
     }
+
+    void touch_key(std::string_view key) {
+        if (on_key_modified_) on_key_modified_(key);
+    }
+
+    KeyModifiedCallback on_key_modified_;
 
 public:
 
@@ -159,6 +168,10 @@ public:
      * @return Integer reply: the value of the key after the increment.
      */
     IncrResult incr(std::string_view key);
+
+    void set_on_key_modified(KeyModifiedCallback cb) {
+        on_key_modified_ = std::move(cb);
+    }
 };
 
 
