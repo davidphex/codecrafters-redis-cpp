@@ -13,14 +13,27 @@ enum class ServerRole { Master, Slave };
 class ReplicationState {
 public:
     explicit ReplicationState(const ServerConfig& config)
-        : role_(config.replicaof.has_value() ? ServerRole::Slave : ServerRole::Master) {}
+        : role_(config.replicaof.has_value() ? ServerRole::Slave : ServerRole::Master),
+        master_replid_("8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb"),
+        master_repl_offset_(0)
+    {}
 
     [[nodiscard]] std::string_view role_str() const {
         return role_ == ServerRole::Master ? "master" : "slave";
     }
 
+    [[nodiscard]] std::string master_replid() const {
+        return master_replid_;
+    }
+
+    [[nodiscard]] int master_repl_offset() const {
+        return master_repl_offset_;
+    }
+
 private:
     ServerRole role_;
+    std::string master_replid_;
+    int master_repl_offset_;
 };
 
 
