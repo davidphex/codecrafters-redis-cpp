@@ -37,6 +37,8 @@ target_include_directories(redis_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(redis_core PUBLIC
         absl::log
         absl::log_initialize
+        absl::flags
+        absl::flags_parse
 )
 target_link_libraries(redis_core PRIVATE asio asio::asio)
 target_link_libraries(redis_core PRIVATE Threads::Threads)
