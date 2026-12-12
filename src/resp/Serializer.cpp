@@ -101,7 +101,7 @@ std::string Serializer::serialize(const ReplicationState &replication_state) {
     std::ostringstream oss {};
 
     oss << "# Replication\n";
-    oss << "role:" << replication_state.role;
+    oss << "role:" << replication_state.role_str();
 
     return serializeBulkString(oss.str());
 

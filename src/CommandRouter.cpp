@@ -491,8 +491,6 @@ void CommandRouter::register_defaults() {
         if (section!="replication")
             return "";
 
-
-
         return Serializer::serialize(replication_state_);
 
     });

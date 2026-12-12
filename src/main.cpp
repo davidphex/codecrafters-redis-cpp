@@ -7,6 +7,9 @@
 #include "absl/flags/flag.h"
 #include "absl/flags/parse.h"
 
+#include "absl/strings/str_split.h"
+#include "absl/strings/numbers.h"
+
 #include "CommandRouter.h"
 #include "network/Connection.h"
 #include "network/ReplicationState.h"
@@ -15,6 +18,30 @@
 #include "resp/Parser.h"
 
 ABSL_FLAG(int, port, 6379, "The port the redis server should run on");
+ABSL_FLAG(std::string, replicaof, "", "The master server the instance should connect to");
+
+ServerConfig load_server_config(int argc, char **argv) {
+    absl::ParseCommandLine(argc, argv);
+
+    const int SERVER_PORT = absl::GetFlag(FLAGS_port);
+
+    std::string raw_replicaof = absl::GetFlag(FLAGS_replicaof);
+
+    std::optional<std::pair<std::string, int>> replicaof;
+
+    if (!raw_replicaof.empty()) {
+        std::vector<std::string> parts = absl::StrSplit(raw_replicaof, ' ', absl::SkipEmpty());
+        int master_port = 0;
+        if (parts.size() == 2 && absl::SimpleAtoi(parts[1], &master_port)) {
+            replicaof = std::make_pair(parts[0], master_port);
+        }
+    }
+
+    return ServerConfig{
+        .port = SERVER_PORT,
+        .replicaof = std::move(replicaof)
+    };
+}
 
 int main(int argc, char **argv) {
     // Flush after every std::cout / std::cerr
@@ -24,18 +51,14 @@ int main(int argc, char **argv) {
 
     absl::InitializeLog();
 
-    bool big_menu;
-    absl::ParseCommandLine(argc, argv);
-
-    const int SERVER_PORT = absl::GetFlag(FLAGS_port);
-
-    ReplicationState replication_state {.role = "master"};
+    ServerConfig server_config = load_server_config(argc, argv);
+    ReplicationState replication_state {server_config};
     StorageEngine storage_engine;
     CommandRouter command_router(storage_engine, replication_state);
 
-    std::cout << "Server starting on port " << SERVER_PORT << std::endl;
+    std::cout << "Server starting on port " << server_config.port << std::endl;
 
-    Server server(SERVER_PORT,
+    Server server(server_config.port,
         // OnDataCallback: parse all complete RESP commands in conn.read_buffer()
         [&](Connection& conn) {
             while (auto cmd = Parser::parseCommand(conn.read_buffer())) {
