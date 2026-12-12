@@ -29,6 +29,7 @@ add_library(redis_core
         src/storage/StorageEngine.h
         src/storage/Stream.h
         src/storage/Stream.cpp
+        src/network/ReplicationState.h
 
 )
 

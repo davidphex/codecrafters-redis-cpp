@@ -96,6 +96,17 @@ std::string Serializer::serializeNullArray() {
     return std::string(nullArray);
 }
 
+std::string Serializer::serialize(const ReplicationState &replication_state) {
+
+    std::ostringstream oss {};
+
+    oss << "# Replication\n";
+    oss << "role:" << replication_state.role;
+
+    return serializeBulkString(oss.str());
+
+}
+
 std::string Serializer::serializeSimpleError(const std::string &err) {
     std::ostringstream oss;
 

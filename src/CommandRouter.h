@@ -16,6 +16,7 @@
 #include <unordered_set>
 #include <absl/log/log.h>
 
+#include "network/ReplicationState.h"
 #include "storage/StorageEngine.h"
 
 using CommandArgs = std::span<const std::string>;
@@ -56,7 +57,9 @@ public:
     // Pushes a reply to an arbitrary connection (owned by the Server)
     using DeliveryFunc = std::function<void(int fd, const std::string& reply)>;
 
-    explicit CommandRouter(StorageEngine& storage_engine): storage_engine_(storage_engine) {
+    explicit CommandRouter(StorageEngine& storage_engine, ReplicationState& replication_state ):
+        storage_engine_(storage_engine), replication_state_(replication_state)
+    {
         register_defaults();
 
         storage_engine_.set_on_key_modified([this](std::string_view key) {
@@ -157,6 +160,8 @@ private:
     }
 
     StorageEngine& storage_engine_;
+    ReplicationState& replication_state_;
+
     std::unordered_map<std::string, CommandSpec> commands_;
 
 

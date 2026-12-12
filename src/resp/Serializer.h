@@ -9,6 +9,8 @@
 #include <variant>
 #include <vector>
 
+#include "network/ReplicationState.h"
+
 
 struct RespValue {
     std::variant<std::string, std::vector<RespValue>> data;
@@ -63,6 +65,8 @@ public:
      */
     static std::string serializeNullArray();
 
+
+    static std::string serialize(const ReplicationState& replication_state);
 
     /**
      * Simple error

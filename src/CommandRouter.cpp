@@ -484,6 +484,18 @@ void CommandRouter::register_defaults() {
 
         return Serializer::serializeSimpleString("OK");
     });
+
+    register_command("INFO",2,2,[this](StorageEngine& storage_engine, CommandArgs args, int fd) -> std::string {
+        const auto& section = args[1];
+
+        if (section!="replication")
+            return "";
+
+
+
+        return Serializer::serialize(replication_state_);
+
+    });
 }
 
 void CommandRouter::block_client(std::shared_ptr<BlockedClient> client) {
