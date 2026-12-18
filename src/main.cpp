@@ -11,6 +11,11 @@
 #include "absl/strings/numbers.h"
 
 #include "CommandRouter.h"
+#include "commands/ListCommands.h"
+#include "commands/ServerCommands.h"
+#include "commands/StreamCommands.h"
+#include "commands/StringCommands.h"
+#include "commands/TransactionCommands.h"
 #include "network/Connection.h"
 #include "network/ReplicationState.h"
 #include "network/Server.h"
@@ -56,6 +61,13 @@ int main(int argc, char **argv) {
     StorageEngine storage_engine;
     CommandRouter command_router(storage_engine, replication_state);
 
+    // Register the command families with the router
+    register_server_commands(command_router);
+    register_string_commands(command_router);
+    register_list_commands(command_router);
+    register_stream_commands(command_router);
+    register_transaction_commands(command_router);
+
     std::cout << "Server starting on port " << server_config.port << std::endl;
 
     Server server(server_config.port,
@@ -72,7 +84,8 @@ int main(int argc, char **argv) {
         // OnTickCallback: expire blocked BLPOP clients that hit their timeout
         [&]() {
             command_router.tick();
-        }
+        },
+        replication_state
     );
 
   // Let the router push deferred replies (BLPOP unblocking / timeout) to any connection

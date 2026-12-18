@@ -15,11 +15,19 @@ public:
     explicit ReplicationState(const ServerConfig& config)
         : role_(config.replicaof.has_value() ? ServerRole::Slave : ServerRole::Master),
         master_replid_("8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb"),
-        master_repl_offset_(0)
-    {}
+        master_repl_offset_(0) {
+        if (config.replicaof) {
+            master_ip_ = config.replicaof->first;
+            master_port_ = config.replicaof->second;
+        }
+    }
 
     [[nodiscard]] std::string_view role_str() const {
         return role_ == ServerRole::Master ? "master" : "slave";
+    }
+
+    [[nodiscard]] ServerRole role() const {
+        return role_;
     }
 
     [[nodiscard]] std::string master_replid() const {
@@ -30,10 +38,21 @@ public:
         return master_repl_offset_;
     }
 
+    [[nodiscard]] std::string master_ip() const {
+        return master_ip_;
+    }
+
+    [[nodiscard]] int master_port() const {
+        return master_port_;
+    }
+
 private:
     ServerRole role_;
     std::string master_replid_;
     int master_repl_offset_;
+
+    std::string master_ip_;
+    int master_port_;
 };
 
 

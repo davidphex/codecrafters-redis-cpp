@@ -5,28 +5,44 @@
 #ifndef REDIS_STARTER_CPP_COMMANDROUTER_H
 #define REDIS_STARTER_CPP_COMMANDROUTER_H
 #include <algorithm>
+#include <chrono>
 #include <deque>
 #include <functional>
 #include <list>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 #include <absl/log/log.h>
 
 #include "network/ReplicationState.h"
+#include "resp/Serializer.h"
 #include "storage/StorageEngine.h"
+
+class CommandRouter;
 
 using CommandArgs = std::span<const std::string>;
 
 /**
+ * Everything a command handler needs to do its job.
+ * Built by the router on every call to execute().
+ */
+struct CommandContext {
+    StorageEngine& storage_engine;
+    ReplicationState& replication_state;
+    CommandRouter& router;
+    int client_fd;
+};
+
+/**
  * A command handler either returns an immediate reply, or std::nullopt when it
  * has taken over responsibility for replying later (BLPOP blocking a client).
- * The int parameter is the file descriptor of the requesting connection.
  */
-using CommandHandler = std::function<std::optional<std::string>(StorageEngine&, CommandArgs, int)>;
+using CommandHandler = std::function<std::optional<std::string>(CommandContext&, const CommandArgs&)>;
 
 using CommandCallback = std::function<std::optional<std::string>()>;
 
@@ -52,6 +68,14 @@ struct ClientState {
     //std::vector<CommandArgs> queued_commands;
 };
 
+/**
+ * Routes incoming commands to registered handlers and owns the cross-command
+ * state they share: blocked clients (BLPOP/XREAD), transaction queues (MULTI)
+ * and watched keys (WATCH).
+ *
+ * Command definitions themselves live in src/commands/* and are attached via
+ * register_command() (usually through a register_<family>_commands helper).
+ */
 class CommandRouter {
 public:
     // Pushes a reply to an arbitrary connection (owned by the Server)
@@ -60,8 +84,6 @@ public:
     explicit CommandRouter(StorageEngine& storage_engine, ReplicationState& replication_state ):
         storage_engine_(storage_engine), replication_state_(replication_state)
     {
-        register_defaults();
-
         storage_engine_.set_on_key_modified([this](std::string_view key) {
             LOG(INFO) << "Trying to mark key " << key;
             mark_watched_key_dirty(key);
@@ -112,7 +134,8 @@ public:
             std::vector<std::string> owned_args(args.begin(), args.end());
 
             auto task = [this, owned_args = std::move(owned_args), fd, &spec]() -> std::optional<std::string> {
-                return std::invoke(spec.handler, storage_engine_, owned_args, fd);
+                CommandContext context{storage_engine_, replication_state_, *this, fd};
+                return spec.handler(context, owned_args);
             };
 
             command_queues_[fd].emplace_back(std::move(task));
@@ -123,7 +146,8 @@ public:
 
         LOG(INFO) << "Executing command " << cmd;
 
-        return spec.handler(storage_engine_, args, fd);
+        CommandContext context{storage_engine_, replication_state_, *this, fd};
+        return spec.handler(context, args);
     }
 
     /**
@@ -138,14 +162,37 @@ public:
      */
     void on_client_closed(int fd);
 
-private:
-    void register_defaults();
+    // --- Helpers for blocking commands (BLPOP, XREAD BLOCK) ---
 
-    void block_client(std::shared_ptr<BlockedClient> client);
-    void unblock_client(std::shared_ptr<BlockedClient> client);
+    // Wakes up clients blocked on `key`, giving them a chance to run their callback
     void notify_key(const std::string& key);
 
+    // Registers a client as blocked; its reply is delivered by notify_key() or tick()
+    void block_client(std::shared_ptr<BlockedClient> client);
+
+    // --- Helpers for transaction commands (MULTI, EXEC, DISCARD) ---
+
     void create_queue(int fd);
+    bool has_queue(int fd) const;
+
+    // Removes the queue for the client, if any
+    void clear_queue(int fd);
+
+    // Moves the queue out of the router and removes the entry
+    std::list<CommandCallback> extract_queue(int fd);
+
+    // --- Helpers for WATCH / UNWATCH ---
+
+    void watch_keys(int fd, std::span<const std::string> keys);
+
+    // Drops all watched keys for the client; false if it wasn't watching anything
+    bool unwatch_all(int fd);
+
+    // True if any key watched by this client was modified since it watched it
+    bool has_dirty_watches(int fd) const;
+
+private:
+    void unblock_client(std::shared_ptr<BlockedClient> client);
 
     static bool is_transaction_context_command(std::string_view);
 

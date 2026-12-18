@@ -7,14 +7,18 @@
 #include <cerrno>
 #include <csignal>
 #include <stdexcept>
+#include <netinet/in.h>
 #include <sys/socket.h>
 
 #include "Connection.h"
+#include "commands/ServerCommands.h"
 
-Server::Server(uint16_t port, OnDataCallback on_data, OnTickCallback on_tick)
+Server::Server(uint16_t port, OnDataCallback on_data, OnTickCallback on_tick, ReplicationState& replication_state)
     : listen_sock_(Socket::create_listener(port)),
       on_data_(std::move(on_data)),
-      on_tick_(std::move(on_tick)) {
+      on_tick_(std::move(on_tick)),
+      replication_state_(replication_state)
+{
     if (!listen_sock_.valid()) {
         throw std::runtime_error("Failed to create listening socket");
     }
@@ -23,6 +27,35 @@ Server::Server(uint16_t port, OnDataCallback on_data, OnTickCallback on_tick)
 }
 
 void Server::run() {
+
+    // if the server is a slave, open a connection to the master server upon running
+    if (replication_state_.role() == ServerRole::Slave) {
+        int mfd = ::socket(AF_INET, SOCK_STREAM, 0);
+
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_ANY);
+        addr.sin_port = htons(replication_state_.master_port());
+
+        /*if (::bind(sock.fd(), reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0) {
+            return Socket{-1};
+        }*/
+
+        if (::connect(mfd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr))<0) {
+            throw std::runtime_error("Failed to connect to master socket");
+        }
+
+        Socket master_socket(mfd);
+        master_socket.set_nonblocking();
+
+        auto conn = std::make_unique<Connection>(std::move(master_socket));
+
+        poller_.add(mfd, true, false);
+        connections_.emplace(mfd, std::move(conn));
+
+        send_to_fd(mfd, "*1\r\n$4\r\nPING\r\n");
+    }
+
     while (true) {
         auto events = poller_.wait(/*timeout_ms=*/100);
 

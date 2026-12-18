@@ -1,0 +1,93 @@
+//
+// Created by david on 12/18/26.
+//
+
+#include "TransactionCommands.h"
+
+#include <absl/log/log.h>
+
+#include "resp/Serializer.h"
+
+std::optional<std::string> MultiCommand(CommandContext& context, const CommandArgs& args) {
+    context.router.create_queue(context.client_fd);
+
+    return Serializer::serializeSimpleString("OK");
+}
+
+std::optional<std::string> ExecCommand(CommandContext& context, const CommandArgs& args) {
+    auto& router = context.router;
+    const int fd = context.client_fd;
+
+    // Check if there's a queue for the client
+    if (!router.has_queue(fd))
+        return Serializer::serializeSimpleError("ERR EXEC without MULTI");
+
+    // If any keys that the client was WATCHING were modified, abort the transaction
+    if (router.has_dirty_watches(fd)) {
+        // discard the queued commands and clear the watched keys
+        router.clear_queue(fd);
+        router.unwatch_all(fd);
+
+        return Serializer::nullArray;
+    }
+
+    std::string result {};
+
+    std::vector<std::string> fun_responses {};
+
+    // Take the queue out of the router and invoke all its commands
+    for (auto &func : router.extract_queue(fd)) {
+        auto r = std::invoke(func);
+
+        if (!r) continue;
+
+        fun_responses.emplace_back(*r);
+    }
+
+    if (fun_responses.empty()) {
+        result = Serializer::emptyArray;
+    } else {
+        result = Serializer::serializeRespArray(fun_responses);
+    }
+
+    return result;
+}
+
+std::optional<std::string> DiscardCommand(CommandContext& context, const CommandArgs& args) {
+    auto& router = context.router;
+    const int fd = context.client_fd;
+
+    if (!router.has_queue(fd))
+        return Serializer::serializeSimpleError("ERR DISCARD without MULTI");
+
+    // if the client had a command queue, remove it
+    router.clear_queue(fd);
+
+    // clear the watched keys
+    router.unwatch_all(fd);
+
+    return Serializer::serializeSimpleString("OK");
+}
+
+std::optional<std::string> WatchCommand(CommandContext& context, const CommandArgs& args) {
+    // Copy all the keys given as args into the client's watch set
+    context.router.watch_keys(context.client_fd, args.subspan(1));
+
+    return Serializer::serializeSimpleString("OK");
+}
+
+std::optional<std::string> UnwatchCommand(CommandContext& context, const CommandArgs& args) {
+    if (!context.router.unwatch_all(context.client_fd)) {
+        LOG(INFO) << "Client " << context.client_fd << " doesn't watch any keys.";
+    }
+
+    return Serializer::serializeSimpleString("OK");
+}
+
+void register_transaction_commands(CommandRouter& router) {
+    router.register_command("MULTI", 1, 1, &MultiCommand);
+    router.register_command("EXEC", 1, 1, &ExecCommand);
+    router.register_command("DISCARD", 1, 1, &DiscardCommand);
+    router.register_command("WATCH", 2, 99, &WatchCommand);
+    router.register_command("UNWATCH", 1, 1, &UnwatchCommand);
+}

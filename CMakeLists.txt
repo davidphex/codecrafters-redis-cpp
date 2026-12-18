@@ -31,6 +31,16 @@ add_library(redis_core
         src/storage/Stream.cpp
         src/network/ReplicationState.h
         src/ServerConfig.h
+        src/commands/ListCommands.cpp
+        src/commands/ListCommands.h
+        src/commands/ServerCommands.cpp
+        src/commands/ServerCommands.h
+        src/commands/StreamCommands.cpp
+        src/commands/StreamCommands.h
+        src/commands/StringCommands.cpp
+        src/commands/StringCommands.h
+        src/commands/TransactionCommands.cpp
+        src/commands/TransactionCommands.h
 
 )
 
