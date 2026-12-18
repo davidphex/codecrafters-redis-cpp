@@ -31,6 +31,8 @@ public:
     void queue_response(std::string_view data);
     [[nodiscard]] bool has_pending_writes() const { return write_offset_ < write_buf_.size(); }
 
+    void set_nonblocking(){ sock_.set_nonblocking(); }
+
     std::string& read_buffer() { return read_buf_; }
     void mark_for_close() { want_close_ = true; }
     [[nodiscard]] bool should_close() const { return want_close_; }

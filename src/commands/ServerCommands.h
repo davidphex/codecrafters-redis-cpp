@@ -11,6 +11,7 @@ std::optional<std::string> PingCommand(CommandContext& context, const CommandArg
 std::optional<std::string> EchoCommand(CommandContext& context, const CommandArgs& args);
 std::optional<std::string> TypeCommand(CommandContext& context, const CommandArgs& args);
 std::optional<std::string> InfoCommand(CommandContext& context, const CommandArgs& args);
+std::optional<std::string> ReplConfCommand(CommandContext& context, const CommandArgs& args);
 
 void register_server_commands(CommandRouter& router);
 

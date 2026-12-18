@@ -5,6 +5,7 @@
 #ifndef REDIS_CORE_STARTER_CPP_REPLICATIONSTATE_H
 #define REDIS_CORE_STARTER_CPP_REPLICATIONSTATE_H
 #include <string>
+#include <iostream>
 
 #include "ServerConfig.h"
 
@@ -15,11 +16,19 @@ public:
     explicit ReplicationState(const ServerConfig& config)
         : role_(config.replicaof.has_value() ? ServerRole::Slave : ServerRole::Master),
         master_replid_("8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb"),
-        master_repl_offset_(0) {
+        master_repl_offset_(0),
+        server_port_(config.port)
+    {
         if (config.replicaof) {
-            master_ip_ = config.replicaof->first;
+            master_ip_ = config.replicaof->first == "localhost" ? "127.0.0.1" : config.replicaof->first;
             master_port_ = config.replicaof->second;
+
+            std::cout << "MASTER IP: " << master_ip_ << std::endl;
         }
+    }
+
+    [[nodiscard]] bool is_replica() const {
+        return role_ == ServerRole::Slave;
     }
 
     [[nodiscard]] std::string_view role_str() const {
@@ -46,6 +55,10 @@ public:
         return master_port_;
     }
 
+    [[nodiscard]] int server_port() const {
+        return server_port_;
+    }
+
 private:
     ServerRole role_;
     std::string master_replid_;
@@ -53,6 +66,8 @@ private:
 
     std::string master_ip_;
     int master_port_;
+
+    int server_port_;
 };
 
 

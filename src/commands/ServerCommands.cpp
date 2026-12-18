@@ -35,9 +35,14 @@ std::optional<std::string> InfoCommand(CommandContext& context, const CommandArg
     return Serializer::serialize(context.replication_state);
 }
 
+std::optional<std::string> ReplConfCommand(CommandContext& context, const CommandArgs& args) {
+    return Serializer::serializeSimpleString("OK");
+}
+
 void register_server_commands(CommandRouter& router) {
     router.register_command("PING", 1, 2, &PingCommand);
     router.register_command("ECHO", 2, 2, &EchoCommand);
     router.register_command("TYPE", 2, 2, &TypeCommand);
     router.register_command("INFO", 2, 2, &InfoCommand);
+    router.register_command("REPLCONF", 3, 3, &ReplConfCommand);
 }

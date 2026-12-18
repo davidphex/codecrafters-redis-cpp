@@ -23,6 +23,8 @@
 #include "resp/Serializer.h"
 #include "storage/StorageEngine.h"
 
+static const std::unordered_set<std::string> REPLY_NEEDED {"GETACK"};
+
 class CommandRouter;
 
 using CommandArgs = std::span<const std::string>;
@@ -191,7 +193,12 @@ public:
     // True if any key watched by this client was modified since it watched it
     bool has_dirty_watches(int fd) const;
 
+    static bool should_reply_to_master(const CommandArgs args) {
+        return REPLY_NEEDED.contains(args.front());
+    }
+
 private:
+
     void unblock_client(std::shared_ptr<BlockedClient> client);
 
     static bool is_transaction_context_command(std::string_view);

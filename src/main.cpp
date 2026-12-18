@@ -81,6 +81,19 @@ int main(int argc, char **argv) {
                 }
             }
         },
+        [&](Connection& master_conn) {
+            // handle master data conn
+            while (auto cmd = Parser::parseCommand(master_conn.read_buffer())) {
+                // std::nullopt reply means the command (BLPOP) took over
+                // responsibility for responding later
+                if (auto reply = command_router.execute(cmd.value(), master_conn.fd())) {
+                    // avoid sending reply
+                    if (CommandRouter::should_reply_to_master(cmd.value())) {
+                        master_conn.queue_response(*reply);
+                    }
+                }
+            }
+        },
         // OnTickCallback: expire blocked BLPOP clients that hit their timeout
         [&]() {
             command_router.tick();
