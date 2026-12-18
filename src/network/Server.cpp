@@ -292,7 +292,7 @@ void Server::perform_handshake() {
     send_all(master_conn_->fd(),psync.str());
 
     const auto psync_response = read_crlf_line(*master_conn_);
-
+    std::cout << psync_response << std::endl;
 
 }
 

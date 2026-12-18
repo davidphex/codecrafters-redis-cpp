@@ -53,5 +53,5 @@ void register_server_commands(CommandRouter& router) {
     router.register_command("TYPE", 2, 2, &TypeCommand);
     router.register_command("INFO", 2, 2, &InfoCommand);
     router.register_command("REPLCONF", 3, 3, &ReplConfCommand);
-    router.register_command("PSYNC", 3, 3, &ReplConfCommand);
+    router.register_command("PSYNC", 3, 3, &PsyncCommand);
 }
