@@ -42,7 +42,7 @@ std::optional<std::string> ReplConfCommand(CommandContext& context, const Comman
 std::optional<std::string> PsyncCommand(CommandContext &context, const CommandArgs &args) {
     std::ostringstream result;
 
-    result << "FULLRESYNC " << context.replication_state.master_replid() << 0;
+    result << "FULLRESYNC " << context.replication_state.master_replid() << " " << 0;
 
     return Serializer::serializeSimpleString(result.str());
 }
