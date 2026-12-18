@@ -287,6 +287,12 @@ void Server::perform_handshake() {
 
     std::cout << replfconf_capa_psync2_resp << std::endl;
 
+    std::ostringstream psync;
+    psync << "*3\r\n$5\r\nPSYNC\r\n$1\r\n?\r\n$2\r\n-1\r\n";
+    send_all(master_conn_->fd(),psync.str());
+
+    const auto psync_response = read_crlf_line(*master_conn_);
+
 
 }
 
