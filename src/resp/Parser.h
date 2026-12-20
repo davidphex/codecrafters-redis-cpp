@@ -22,6 +22,11 @@ enum class Command {
     BLPOP,
 };
 
+struct ParsedCommand {
+    std::vector<std::string> cmd;
+    std::string raw_cmd_bytes;
+};
+
 class Parser {
 private:
     inline static const std::unordered_map<std::string, Command> commandMap = {
@@ -48,7 +53,7 @@ public:
      * Returns std::nullopt if the buffer doesn't hold a complete command yet.
      * https://redis.io/docs/latest/develop/reference/protocol-spec/#arrays
      */
-    static std::optional<std::vector<std::string>> parseCommand (std::string& buffer);
+    static std::optional<ParsedCommand> parseCommand(std::string &buffer);
 
     static bool isValidCommand (std::string& command);
 };

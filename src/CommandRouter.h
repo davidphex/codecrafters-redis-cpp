@@ -19,11 +19,13 @@
 #include <vector>
 #include <absl/log/log.h>
 
+#include "network/ReplicaRegistry.h"
 #include "network/ReplicationState.h"
 #include "resp/Serializer.h"
 #include "storage/StorageEngine.h"
 
 static const std::unordered_set<std::string> REPLY_NEEDED {"GETACK"};
+static const std::unordered_set<std::string> WRITE_COMMAND {"SET", "DEL"};
 
 class CommandRouter;
 
@@ -83,8 +85,8 @@ public:
     // Pushes a reply to an arbitrary connection (owned by the Server)
     using DeliveryFunc = std::function<void(int fd, const std::string& reply)>;
 
-    explicit CommandRouter(StorageEngine& storage_engine, ReplicationState& replication_state ):
-        storage_engine_(storage_engine), replication_state_(replication_state)
+    explicit CommandRouter(StorageEngine& storage_engine, ReplicationState& replication_state, ReplicaRegistry& replica_registry ):
+        storage_engine_(storage_engine), replication_state_(replication_state), replica_registry_(replica_registry)
     {
         storage_engine_.set_on_key_modified([this](std::string_view key) {
             LOG(INFO) << "Trying to mark key " << key;
@@ -197,6 +199,13 @@ public:
         return REPLY_NEEDED.contains(args.front());
     }
 
+    static bool is_write_command(const CommandArgs args) {
+        return WRITE_COMMAND.contains(args.front());
+    }
+
+    void register_replica(int fd, ReplicaEntry entry) {
+        replica_registry_.register_replica(fd, entry);
+    }
 private:
 
     void unblock_client(std::shared_ptr<BlockedClient> client);
@@ -215,6 +224,7 @@ private:
 
     StorageEngine& storage_engine_;
     ReplicationState& replication_state_;
+    ReplicaRegistry& replica_registry_;
 
     std::unordered_map<std::string, CommandSpec> commands_;
 

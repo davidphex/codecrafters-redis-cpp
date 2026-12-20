@@ -16,7 +16,7 @@ bool Parser::isValidCommand(std::string &command) {
     return commandMap.contains(command);
 }
 
-std::optional<std::vector<std::string>> Parser::parseCommand(std::string& buffer) {
+std::optional<ParsedCommand> Parser::parseCommand(std::string &buffer) {
     // Parse one RESP command from the front of the buffer:
     //   *<count>\r\n followed by <count> bulk strings $<len>\r\n<payload>\r\n
     // Only a fully received command is consumed; partial commands leave the
@@ -70,7 +70,12 @@ std::optional<std::vector<std::string>> Parser::parseCommand(std::string& buffer
         pos += static_cast<size_t>(elementLength) + 2;
     }
 
+    std::string raw_cmd_bytes = buffer.substr(0, pos);
+    
     buffer.erase(0, pos);
 
-    return args;
+    return ParsedCommand{
+        .cmd = std::move(args),
+        .raw_cmd_bytes = std::move(raw_cmd_bytes)
+    };
 }

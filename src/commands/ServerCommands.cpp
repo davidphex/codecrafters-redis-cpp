@@ -48,7 +48,7 @@ std::optional<std::string> PsyncCommand(CommandContext &context, const CommandAr
     result << "FULLRESYNC " << context.replication_state.master_replid() << " " << 0;
 
     auto fullresync = Serializer::serializeSimpleString(result.str());
-    
+
     auto empty_rdb = "524544495330303131fa0972656469732d76657205372e322e30fa0a72656469732d62697473c040fa056374696d65c26d08bc65fa08757365642d6d656dc2b0c41000fa08616f662d62617365c000fff06e3bfec0ff5aa2";
     std::string decoded_rdb;
     std::string rdb_resp;
@@ -62,6 +62,8 @@ std::optional<std::string> PsyncCommand(CommandContext &context, const CommandAr
     } else {
         std::cerr << "Error while decoding empty RDB!" << std::endl;
     }
+
+    context.router.register_replica(context.client_fd, {});
 
     return fullresync + rdb_resp;
 }

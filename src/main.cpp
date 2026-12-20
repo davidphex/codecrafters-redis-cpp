@@ -17,6 +17,7 @@
 #include "commands/StringCommands.h"
 #include "commands/TransactionCommands.h"
 #include "network/Connection.h"
+#include "network/ReplicaRegistry.h"
 #include "network/ReplicationState.h"
 #include "network/Server.h"
 #include "storage/StorageEngine.h"
@@ -58,8 +59,9 @@ int main(int argc, char **argv) {
 
     ServerConfig server_config = load_server_config(argc, argv);
     ReplicationState replication_state {server_config};
+    ReplicaRegistry replica_registry;
     StorageEngine storage_engine;
-    CommandRouter command_router(storage_engine, replication_state);
+    CommandRouter command_router(storage_engine, replication_state, replica_registry);
 
     // Register the command families with the router
     register_server_commands(command_router);
@@ -73,22 +75,32 @@ int main(int argc, char **argv) {
     Server server(server_config.port,
         // OnDataCallback: parse all complete RESP commands in conn.read_buffer()
         [&](Connection& conn) {
-            while (auto cmd = Parser::parseCommand(conn.read_buffer())) {
+            while (auto parsed_command = Parser::parseCommand(conn.read_buffer())) {
                 // std::nullopt reply means the command (BLPOP) took over
                 // responsibility for responding later
-                if (auto reply = command_router.execute(cmd.value(), conn.fd())) {
+                auto cmd = parsed_command->cmd;
+
+                if (auto reply = command_router.execute(cmd, conn.fd())) {
+                    // If command is a write command, and it was successful, propagate the command to the replicas
+                    if (CommandRouter::is_write_command(cmd))
+                        for (const auto fd : replica_registry.get_replicas_fd()) {
+                            server.send_to_fd(fd, parsed_command->raw_cmd_bytes);
+                        }
+
                     conn.queue_response(*reply);
                 }
             }
         },
         [&](Connection& master_conn) {
             // handle master data conn
-            while (auto cmd = Parser::parseCommand(master_conn.read_buffer())) {
+            while (auto parsed_command = Parser::parseCommand(master_conn.read_buffer())) {
                 // std::nullopt reply means the command (BLPOP) took over
                 // responsibility for responding later
-                if (auto reply = command_router.execute(cmd.value(), master_conn.fd())) {
+                auto cmd = parsed_command->cmd;
+
+                if (auto reply = command_router.execute(cmd, master_conn.fd())) {
                     // avoid sending reply
-                    if (CommandRouter::should_reply_to_master(cmd.value())) {
+                    if (CommandRouter::should_reply_to_master(cmd)) {
                         master_conn.queue_response(*reply);
                     }
                 }
@@ -109,6 +121,7 @@ int main(int argc, char **argv) {
   // Drop blocked-client entries when a connection goes away,
   // so replies are never queued to a closed or reused fd
   server.set_on_close_callback([&](int fd) {
+      replica_registry.remove_replica(fd);
       command_router.on_client_closed(fd);
   });
 

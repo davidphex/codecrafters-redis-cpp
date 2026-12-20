@@ -41,6 +41,8 @@ add_library(redis_core
         src/commands/StringCommands.h
         src/commands/TransactionCommands.cpp
         src/commands/TransactionCommands.h
+        src/network/ReplicaRegistry.cpp
+        src/network/ReplicaRegistry.h
 
 )
 
