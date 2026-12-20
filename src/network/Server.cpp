@@ -294,6 +294,9 @@ void Server::perform_handshake() {
     const auto psync_response = read_crlf_line(*master_conn_);
     std::cout << psync_response << std::endl;
 
+    const auto rdb_response = read_rdb_snapshot(*master_conn_);
+    std::cout << rdb_response << std::endl;
+
 }
 
 

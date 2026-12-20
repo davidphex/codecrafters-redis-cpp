@@ -6,6 +6,9 @@
 
 #include "resp/Serializer.h"
 
+#include "absl/strings/escaping.h"
+
+
 std::optional<std::string> PingCommand(CommandContext& context, const CommandArgs& args) {
     return Serializer::serializeSimpleString("PONG");
 }
@@ -44,7 +47,23 @@ std::optional<std::string> PsyncCommand(CommandContext &context, const CommandAr
 
     result << "FULLRESYNC " << context.replication_state.master_replid() << " " << 0;
 
-    return Serializer::serializeSimpleString(result.str());
+    auto fullresync = Serializer::serializeSimpleString(result.str());
+    
+    auto empty_rdb = "524544495330303131fa0972656469732d76657205372e322e30fa0a72656469732d62697473c040fa056374696d65c26d08bc65fa08757365642d6d656dc2b0c41000fa08616f662d62617365c000fff06e3bfec0ff5aa2";
+    std::string decoded_rdb;
+    std::string rdb_resp;
+
+    if (absl::HexStringToBytes(empty_rdb, &decoded_rdb)) {
+        rdb_resp = Serializer::serializeBulkString(decoded_rdb);
+        // remove trailing \r\n
+        if (rdb_resp.ends_with("\r\n")) {
+            rdb_resp.resize(rdb_resp.size() - 2);
+        }
+    } else {
+        std::cerr << "Error while decoding empty RDB!" << std::endl;
+    }
+
+    return fullresync + rdb_resp;
 }
 
 void register_server_commands(CommandRouter& router) {
