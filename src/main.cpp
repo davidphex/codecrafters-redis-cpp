@@ -100,6 +100,10 @@ int main(int argc, char **argv) {
 
                 if (auto reply = command_router.execute(cmd, master_conn.fd())) {
                     // avoid sending reply
+
+                    // add the command bytes to the offset of the replica
+                    replication_state.acknowledge_command(parsed_command->raw_cmd_bytes.size());
+
                     if (CommandRouter::should_reply_to_master(cmd)) {
                         std::cout << "GOT replconf getack command, response required!" << std::endl;
 

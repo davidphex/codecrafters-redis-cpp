@@ -40,7 +40,8 @@ std::optional<std::string> InfoCommand(CommandContext& context, const CommandArg
 
 std::optional<std::string> ReplConfCommand(CommandContext& context, const CommandArgs& args) {
     if (absl::AsciiStrToUpper(args[1])=="GETACK") {
-        return Serializer::serializeArray({"REPLCONF", "ACK", "0"});
+        auto offset = context.replication_state.repl_offset();
+        return Serializer::serializeArray({"REPLCONF", "ACK", absl::StrCat(offset)});
     }
     return Serializer::serializeSimpleString("OK");
 }

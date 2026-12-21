@@ -17,6 +17,7 @@ public:
         : role_(config.replicaof.has_value() ? ServerRole::Slave : ServerRole::Master),
         master_replid_("8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb"),
         master_repl_offset_(0),
+        repl_offset_(0),
         server_port_(config.port)
     {
         if (config.replicaof) {
@@ -59,10 +60,20 @@ public:
         return server_port_;
     }
 
+    void acknowledge_command(size_t args_size)  {
+        repl_offset_ += args_size;
+    }
+
+    [[nodiscard]] size_t repl_offset() const {
+        return repl_offset_;
+    }
+
 private:
     ServerRole role_;
     std::string master_replid_;
     int master_repl_offset_;
+
+    size_t repl_offset_;
 
     std::string master_ip_;
     int master_port_;
