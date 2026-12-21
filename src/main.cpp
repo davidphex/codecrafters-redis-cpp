@@ -102,7 +102,9 @@ int main(int argc, char **argv) {
                     // avoid sending reply
                     if (CommandRouter::should_reply_to_master(cmd)) {
                         std::cout << "GOT replconf getack command, response required!" << std::endl;
-                        master_conn.queue_response(*reply);
+
+                        //master_conn.queue_response(*reply);
+                        send_all(master_conn.fd(), *reply);
                     }
                 }
             }

@@ -247,7 +247,7 @@ std::string read_rdb_snapshot(Connection& conn) {
     return rdb;
 }
 
-static void send_all(int fd, std::string_view data) {
+void send_all(int fd, std::string_view data) {
     size_t sent = 0;
     while (sent < data.size()) {
         ssize_t n = ::send(fd, data.data() + sent, data.size() - sent, 0);

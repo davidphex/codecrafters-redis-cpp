@@ -17,6 +17,8 @@
 
 class Connection;
 
+void send_all(int, std::string_view);
+
 class Server {
 public:
     using OnDataCallback = std::function<void(Connection&)>;
