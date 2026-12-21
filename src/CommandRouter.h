@@ -208,6 +208,10 @@ public:
     void register_replica(int fd, ReplicaEntry entry) {
         replica_registry_.register_replica(fd, entry);
     }
+
+    auto num_of_replicas() const {
+        return replica_registry_.num_of_replicas();
+    }
 private:
 
     void unblock_client(std::shared_ptr<BlockedClient> client);

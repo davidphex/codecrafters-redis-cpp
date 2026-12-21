@@ -83,8 +83,8 @@ std::optional<std::string> WaitCommand(CommandContext& context, const CommandArg
         std::cerr << "Error while converting timeout from string to int!" << std::endl;
 
     std::chrono::milliseconds timeout(raw_timeout);
-    
-    return Serializer::serializeInteger(0);
+
+    return Serializer::serializeInteger(static_cast<int>(context.router.num_of_replicas()));
 
 }
 

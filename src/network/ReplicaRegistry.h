@@ -23,6 +23,9 @@ public:
     void remove_replica(const int fd) {
         replicas_.erase(fd);
     }
+    size_t num_of_replicas() const {
+        return replicas_.size();
+    }
 private:
     std::unordered_map<int, ReplicaEntry> replicas_;
 };
