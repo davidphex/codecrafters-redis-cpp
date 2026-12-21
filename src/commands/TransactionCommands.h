@@ -7,11 +7,11 @@
 
 #include "CommandRouter.h"
 
-std::optional<std::string> MultiCommand(CommandContext& context, const CommandArgs& args);
-std::optional<std::string> ExecCommand(CommandContext& context, const CommandArgs& args);
-std::optional<std::string> DiscardCommand(CommandContext& context, const CommandArgs& args);
-std::optional<std::string> WatchCommand(CommandContext& context, const CommandArgs& args);
-std::optional<std::string> UnwatchCommand(CommandContext& context, const CommandArgs& args);
+CommandResult MultiCommand(CommandContext& context, const CommandArgs& args);
+CommandResult ExecCommand(CommandContext& context, const CommandArgs& args);
+CommandResult DiscardCommand(CommandContext& context, const CommandArgs& args);
+CommandResult WatchCommand(CommandContext& context, const CommandArgs& args);
+CommandResult UnwatchCommand(CommandContext& context, const CommandArgs& args);
 
 void register_transaction_commands(CommandRouter& router);
 

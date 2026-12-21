@@ -7,11 +7,11 @@
 
 #include "CommandRouter.h"
 
-std::optional<std::string> RpushCommand(CommandContext& context, const CommandArgs& args);
-std::optional<std::string> LpushCommand(CommandContext& context, const CommandArgs& args);
-std::optional<std::string> LrangeCommand(CommandContext& context, const CommandArgs& args);
-std::optional<std::string> LlenCommand(CommandContext& context, const CommandArgs& args);
-std::optional<std::string> LpopCommand(CommandContext& context, const CommandArgs& args);
+CommandResult RpushCommand(CommandContext& context, const CommandArgs& args);
+CommandResult LpushCommand(CommandContext& context, const CommandArgs& args);
+CommandResult LrangeCommand(CommandContext& context, const CommandArgs& args);
+CommandResult LlenCommand(CommandContext& context, const CommandArgs& args);
+CommandResult LpopCommand(CommandContext& context, const CommandArgs& args);
 
 /**
  * BLPOP key timeout
@@ -20,7 +20,7 @@ std::optional<std::string> LpopCommand(CommandContext& context, const CommandArg
  * Otherwise the client is blocked until a push delivers an element,
  * or the timeout elapses and a null array is sent.
  */
-std::optional<std::string> BlpopCommand(CommandContext& context, const CommandArgs& args);
+CommandResult BlpopCommand(CommandContext& context, const CommandArgs& args);
 
 void register_list_commands(CommandRouter& router);
 

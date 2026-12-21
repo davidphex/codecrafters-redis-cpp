@@ -9,44 +9,59 @@
 #include "absl/strings/escaping.h"
 
 
-std::optional<std::string> PingCommand(CommandContext& context, const CommandArgs& args) {
-    return Serializer::serializeSimpleString("PONG");
+CommandResult PingCommand(CommandContext& context, const CommandArgs& args) {
+    return {.client_reply = Serializer::serializeSimpleString("PONG")};
 }
 
-std::optional<std::string> EchoCommand(CommandContext& context, const CommandArgs& args) {
-    return Serializer::serializeBulkString(args[1]);
+CommandResult EchoCommand(CommandContext& context, const CommandArgs& args) {
+    return {.client_reply = Serializer::serializeBulkString(args[1])};
 }
 
-std::optional<std::string> TypeCommand(CommandContext& context, const CommandArgs& args) {
+CommandResult TypeCommand(CommandContext& context, const CommandArgs& args) {
     const auto& key = args[1];
 
     auto type_name = context.storage_engine.type(key);
 
     if (!type_name.has_value()) {
-        return Serializer::serializeSimpleString("none");
+        return {.client_reply = Serializer::serializeSimpleString("none")};
     }
 
-    return Serializer::serializeSimpleString(type_name.value().data());
+    return {.client_reply = Serializer::serializeSimpleString(type_name.value().data())};
 }
 
-std::optional<std::string> InfoCommand(CommandContext& context, const CommandArgs& args) {
+CommandResult InfoCommand(CommandContext& context, const CommandArgs& args) {
     const auto& section = args[1];
 
     if (section!="replication")
-        return "";
+        return {.client_reply = ""};
 
-    return Serializer::serialize(context.replication_state);
+    return {.client_reply = Serializer::serialize(context.replication_state)};
 }
 
-std::optional<std::string> ReplConfCommand(CommandContext& context, const CommandArgs& args) {
+CommandResult ReplConfCommand(CommandContext& context, const CommandArgs& args) {
     if (absl::AsciiStrToUpper(args[1])=="GETACK") {
-        auto offset = context.replication_state.repl_offset();
-        return Serializer::serializeArray({"REPLCONF", "ACK", absl::StrCat(offset)});
+        const auto offset = context.replication_state.repl_offset();
+        return {.client_reply = Serializer::serializeArray({"REPLCONF", "ACK", absl::StrCat(offset)})};
     }
-    return Serializer::serializeSimpleString("OK");
+
+    if (absl::AsciiStrToUpper(args[1])=="ACK") {
+        size_t acknowledged_offset;
+        if (!absl::SimpleAtoi(args[2], &acknowledged_offset))
+            return {.client_reply = Serializer::serializeSimpleError("ERR while parsing the acknowledged offset!")};
+
+        // update the replica's offset
+        context.replica_registry.update_replica_offset(context.client_fd, acknowledged_offset);
+
+        context.router.notify_replica_ack();
+
+        // no reply needed
+        return {.client_reply = std::nullopt};
+    }
+
+    return {.client_reply = Serializer::serializeSimpleString("OK")};
 }
 
-std::optional<std::string> PsyncCommand(CommandContext &context, const CommandArgs &args) {
+CommandResult PsyncCommand(CommandContext &context, const CommandArgs &args) {
     std::ostringstream result;
 
     result << "FULLRESYNC " << context.replication_state.master_replid() << " " << 0;
@@ -67,25 +82,65 @@ std::optional<std::string> PsyncCommand(CommandContext &context, const CommandAr
         std::cerr << "Error while decoding empty RDB!" << std::endl;
     }
 
-    context.router.register_replica(context.client_fd, {});
+    context.replica_registry.register_replica(context.client_fd);
 
-    return fullresync + rdb_resp;
+    return {.client_reply = fullresync + rdb_resp};
 }
 
-std::optional<std::string> WaitCommand(CommandContext& context, const CommandArgs& args) {
+CommandResult WaitCommand(CommandContext& context, const CommandArgs& args) {
 
     int num_of_replicas;
     if (!absl::SimpleAtoi(args[1], &num_of_replicas))
-        std::cerr << "Error while converting num of replicas from string to int!" << std::endl;
+        return {.client_reply = Serializer::serializeSimpleError("ERR converting num of replicas from string to int")};
 
-    int raw_timeout;
-    if (!absl::SimpleAtoi(args[2], &raw_timeout))
-        std::cerr << "Error while converting timeout from string to int!" << std::endl;
+    int timeout;
+    if (!absl::SimpleAtoi(args[2], &timeout))
+        return {.client_reply = Serializer::serializeSimpleError("Error while converting timeout from string to int!")};
 
-    std::chrono::milliseconds timeout(raw_timeout);
 
-    return Serializer::serializeInteger(static_cast<int>(context.router.num_of_replicas()));
+    // wait until num_of_replicas' offset are equal to the master_offset
+    // or the timeout expires
 
+    auto replica_registry = &context.replica_registry;
+
+    const auto target_offset = context.replication_state.last_write_offset();
+
+    std::cout << "Looking for " << num_of_replicas << " with offset " << target_offset << std::endl;
+
+    auto callback = [replica_registry, num_of_replicas, target_offset] -> CommandResult {
+        const auto replicas_with_offset = replica_registry->replicas_with_offset(target_offset);
+        std::cout << "Found " << replicas_with_offset << " with offset " << target_offset << std::endl;
+        if (replicas_with_offset < num_of_replicas) return {.client_reply = std::nullopt};
+        return {.client_reply = Serializer::serializeInteger(static_cast<int>(replicas_with_offset))};
+    };
+
+    if (auto reply= callback(); reply.client_reply.has_value()) {
+        return reply;
+    }
+
+    auto replica_broadcast = Serializer::serializeArray({"REPLCONF", "GETACK", "*"});
+
+    std::optional<std::chrono::system_clock::time_point> deadline {};
+
+    // timeout 0 means wait forever
+    if (timeout > 0) {
+        deadline = std::chrono::system_clock::now() + std::chrono::milliseconds(timeout);
+    }
+
+    // If the timeout expires, just return the number of replicas that have hit the offset.
+    auto on_timeout = [replica_registry, target_offset] {
+        const auto replicas_with_offset = replica_registry->replicas_with_offset(target_offset);
+        std::cout << "Timeout! Found " << replicas_with_offset << " with offset " << target_offset << std::endl;
+        return Serializer::serializeInteger(static_cast<int>(replicas_with_offset));
+    };
+
+    auto client = std::make_shared<BlockedClient>(
+        context.client_fd, std::vector<std::string>{}, deadline, on_timeout, callback, false
+    );
+    context.router.block_client(client);
+
+
+    return {.client_reply = std::nullopt, .replica_broadcast = std::move(replica_broadcast)};
 }
 
 void register_server_commands(CommandRouter& router) {

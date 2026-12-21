@@ -8,19 +8,19 @@
 
 #include "resp/Serializer.h"
 
-std::optional<std::string> MultiCommand(CommandContext& context, const CommandArgs& args) {
+CommandResult MultiCommand(CommandContext& context, const CommandArgs& args) {
     context.router.create_queue(context.client_fd);
 
-    return Serializer::serializeSimpleString("OK");
+    return {.client_reply = Serializer::serializeSimpleString("OK")};
 }
 
-std::optional<std::string> ExecCommand(CommandContext& context, const CommandArgs& args) {
+CommandResult ExecCommand(CommandContext& context, const CommandArgs& args) {
     auto& router = context.router;
     const int fd = context.client_fd;
 
     // Check if there's a queue for the client
     if (!router.has_queue(fd))
-        return Serializer::serializeSimpleError("ERR EXEC without MULTI");
+        return {.client_reply = Serializer::serializeSimpleError("ERR EXEC without MULTI")};
 
     // If any keys that the client was WATCHING were modified, abort the transaction
     if (router.has_dirty_watches(fd)) {
@@ -28,7 +28,7 @@ std::optional<std::string> ExecCommand(CommandContext& context, const CommandArg
         router.clear_queue(fd);
         router.unwatch_all(fd);
 
-        return Serializer::nullArray;
+        return {.client_reply = Serializer::nullArray};
     }
 
     std::string result {};
@@ -39,9 +39,9 @@ std::optional<std::string> ExecCommand(CommandContext& context, const CommandArg
     for (auto &func : router.extract_queue(fd)) {
         auto r = std::invoke(func);
 
-        if (!r) continue;
+        if (!r.client_reply) continue;
 
-        fun_responses.emplace_back(*r);
+        fun_responses.emplace_back(*r.client_reply);
     }
 
     if (fun_responses.empty()) {
@@ -50,15 +50,15 @@ std::optional<std::string> ExecCommand(CommandContext& context, const CommandArg
         result = Serializer::serializeRespArray(fun_responses);
     }
 
-    return result;
+    return {.client_reply = std::move(result)};
 }
 
-std::optional<std::string> DiscardCommand(CommandContext& context, const CommandArgs& args) {
+CommandResult DiscardCommand(CommandContext& context, const CommandArgs& args) {
     auto& router = context.router;
     const int fd = context.client_fd;
 
     if (!router.has_queue(fd))
-        return Serializer::serializeSimpleError("ERR DISCARD without MULTI");
+        return {.client_reply = Serializer::serializeSimpleError("ERR DISCARD without MULTI")};
 
     // if the client had a command queue, remove it
     router.clear_queue(fd);
@@ -66,22 +66,22 @@ std::optional<std::string> DiscardCommand(CommandContext& context, const Command
     // clear the watched keys
     router.unwatch_all(fd);
 
-    return Serializer::serializeSimpleString("OK");
+    return {.client_reply = Serializer::serializeSimpleString("OK")};
 }
 
-std::optional<std::string> WatchCommand(CommandContext& context, const CommandArgs& args) {
+CommandResult WatchCommand(CommandContext& context, const CommandArgs& args) {
     // Copy all the keys given as args into the client's watch set
     context.router.watch_keys(context.client_fd, args.subspan(1));
 
-    return Serializer::serializeSimpleString("OK");
+    return {.client_reply = Serializer::serializeSimpleString("OK")};
 }
 
-std::optional<std::string> UnwatchCommand(CommandContext& context, const CommandArgs& args) {
+CommandResult UnwatchCommand(CommandContext& context, const CommandArgs& args) {
     if (!context.router.unwatch_all(context.client_fd)) {
         LOG(INFO) << "Client " << context.client_fd << " doesn't watch any keys.";
     }
 
-    return Serializer::serializeSimpleString("OK");
+    return {.client_reply = Serializer::serializeSimpleString("OK")};
 }
 
 void register_transaction_commands(CommandRouter& router) {

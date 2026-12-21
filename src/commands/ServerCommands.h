@@ -7,12 +7,13 @@
 
 #include "CommandRouter.h"
 
-std::optional<std::string> PingCommand(CommandContext& context, const CommandArgs& args);
-std::optional<std::string> EchoCommand(CommandContext& context, const CommandArgs& args);
-std::optional<std::string> TypeCommand(CommandContext& context, const CommandArgs& args);
-std::optional<std::string> InfoCommand(CommandContext& context, const CommandArgs& args);
-std::optional<std::string> ReplConfCommand(CommandContext& context, const CommandArgs& args);
-std::optional<std::string> PsyncCommand(CommandContext& context, const CommandArgs& args);
+CommandResult PingCommand(CommandContext& context, const CommandArgs& args);
+CommandResult EchoCommand(CommandContext& context, const CommandArgs& args);
+CommandResult TypeCommand(CommandContext& context, const CommandArgs& args);
+CommandResult InfoCommand(CommandContext& context, const CommandArgs& args);
+CommandResult ReplConfCommand(CommandContext& context, const CommandArgs& args);
+CommandResult PsyncCommand(CommandContext& context, const CommandArgs& args);
+CommandResult WaitCommand(CommandContext& context, const CommandArgs& args);
 
 void register_server_commands(CommandRouter& router);
 

@@ -78,16 +78,31 @@ int main(int argc, char **argv) {
             while (auto parsed_command = Parser::parseCommand(conn.read_buffer())) {
                 // std::nullopt reply means the command (BLPOP) took over
                 // responsibility for responding later
-                auto cmd = parsed_command->cmd;
+                auto execution_result = command_router.execute(
+                    parsed_command->cmd, conn.fd(), parsed_command->raw_cmd_bytes
+                );
 
-                if (auto reply = command_router.execute(cmd, conn.fd())) {
-                    // If command is a write command, and it was successful, propagate the command to the replicas
-                    if (CommandRouter::is_write_command(cmd))
-                        for (const auto fd : replica_registry.get_replicas_fd()) {
-                            server.send_to_fd(fd, parsed_command->raw_cmd_bytes);
+                if (execution_result.client_reply) {
+                    conn.queue_response(*execution_result.client_reply);
+                }
+
+                // propagate the command to the replicas
+                if (execution_result.replica_broadcast) {
+                    auto replicas = replica_registry.get_replicas_fd();
+
+                    for (const auto fd : replicas) {
+                        server.send_to_fd(fd, *execution_result.replica_broadcast);
+                    }
+
+                    if (!replicas.empty()) {
+                        replication_state.acknowledge_command(
+                            execution_result.replica_broadcast->size()
+                        );
+
+                        if (execution_result.is_write) {
+                            replication_state.mark_write_offset();
                         }
-
-                    conn.queue_response(*reply);
+                    }
                 }
             }
         },
@@ -96,20 +111,17 @@ int main(int argc, char **argv) {
             while (auto parsed_command = Parser::parseCommand(master_conn.read_buffer())) {
                 // std::nullopt reply means the command (BLPOP) took over
                 // responsibility for responding later
-                auto cmd = parsed_command->cmd;
 
-                if (auto reply = command_router.execute(cmd, master_conn.fd())) {
-                    // avoid sending reply
+                auto execution_result = command_router.execute(
+                  parsed_command->cmd, master_conn.fd(), parsed_command->raw_cmd_bytes
+                );
 
-                    // add the command bytes to the offset of the replica
-                    replication_state.acknowledge_command(parsed_command->raw_cmd_bytes.size());
+                // Acknowledge every command from the master, even if the reply is std::nullopt
+                replication_state.acknowledge_command(parsed_command->raw_cmd_bytes.size());
 
-                    if (CommandRouter::should_reply_to_master(cmd)) {
-                        std::cout << "GOT replconf getack command, response required!" << std::endl;
-
-                        //master_conn.queue_response(*reply);
-                        send_all(master_conn.fd(), *reply);
-                    }
+                if (execution_result.client_reply && CommandRouter::should_reply_to_master(parsed_command->cmd)) {
+                    std::cout << "GOT replconf getack command, response required!" << std::endl;
+                    send_all(master_conn.fd(), *execution_result.client_reply);
                 }
             }
         },

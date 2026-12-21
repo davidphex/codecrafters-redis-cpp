@@ -8,7 +8,7 @@
 
 #include "resp/Serializer.h"
 
-std::optional<std::string> SetCommand(CommandContext& context, const CommandArgs& args) {
+CommandResult SetCommand(CommandContext& context, const CommandArgs& args) {
 
     std::string_view key = args[1];
     std::string_view value = args[2];
@@ -21,7 +21,7 @@ std::optional<std::string> SetCommand(CommandContext& context, const CommandArgs
         const auto time_to_expire = std::stoi(std::string(args[4]));
 
         if (time_to_expire < 0) {
-            return Serializer::serializeSimpleError("ERR invalid expiry time");
+            return {.client_reply = Serializer::serializeSimpleError("ERR invalid expiry time")};
         }
 
         /* EX specifies the time in seconds, PX in milliseconds */
@@ -29,7 +29,7 @@ std::optional<std::string> SetCommand(CommandContext& context, const CommandArgs
             expires_in = std::chrono::milliseconds(time_to_expire * 1000);
         else if (absl::AsciiStrToUpper(args[3]) == "PX")
             expires_in = std::chrono::milliseconds(time_to_expire);
-        else return Serializer::serializeSimpleError("ERR invalid expiry option");
+        else return {.client_reply = Serializer::serializeSimpleError("ERR invalid expiry option")};
 
         context.storage_engine.set(key, value, expires_in);
     } else {
@@ -38,35 +38,40 @@ std::optional<std::string> SetCommand(CommandContext& context, const CommandArgs
         context.storage_engine.set(key, value);
     }
 
-    return Serializer::serializeSimpleString("OK");
+    // successful writes are propagated verbatim to the replicas
+    return {
+        .client_reply = Serializer::serializeSimpleString("OK"),
+        .replica_broadcast = context.raw_command_bytes,
+        .is_write = true
+    };
 }
 
-std::optional<std::string> GetCommand(CommandContext& context, const CommandArgs& args) {
+CommandResult GetCommand(CommandContext& context, const CommandArgs& args) {
     auto result = context.storage_engine.get(args[1]);
 
     // error
     if (!result)
-        return Serializer::serializeBulkString(std::nullopt);
+        return {.client_reply = Serializer::serializeBulkString(std::nullopt)};
 
     // non-existent key
     if (!result.value())
-        return Serializer::serializeBulkString(std::nullopt);
+        return {.client_reply = Serializer::serializeBulkString(std::nullopt)};
 
     const auto value = result.value().value();
 
-    return Serializer::serializeBulkString(value);
+    return {.client_reply = Serializer::serializeBulkString(value)};
 }
 
-std::optional<std::string> IncrCommand(CommandContext& context, const CommandArgs& args) {
+CommandResult IncrCommand(CommandContext& context, const CommandArgs& args) {
     const auto& key = args[1];
 
     auto result = context.storage_engine.incr(key);
 
     if (!result.has_value() or !result->has_value()) {
-        return Serializer::serializeSimpleError("ERR value is not an integer or out of range");
+        return {.client_reply = Serializer::serializeSimpleError("ERR value is not an integer or out of range")};
     }
 
-    return Serializer::serializeInteger(**result);
+    return {.client_reply = Serializer::serializeInteger(**result)};
 }
 
 void register_string_commands(CommandRouter& router) {

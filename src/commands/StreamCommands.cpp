@@ -14,7 +14,7 @@
 #include "resp/Serializer.h"
 #include "storage/Stream.h"
 
-std::optional<std::string> XaddCommand(CommandContext& context, const CommandArgs& args) {
+CommandResult XaddCommand(CommandContext& context, const CommandArgs& args) {
 
     const auto& stream_key = args[1];
     const auto& entry_id = args[2];
@@ -28,16 +28,16 @@ std::optional<std::string> XaddCommand(CommandContext& context, const CommandArg
     auto result = context.storage_engine.xadd(stream_key, entry_id, fields);
 
     if (!result.has_value()) {
-        return Serializer::serializeSimpleError(result.error());
+        return {.client_reply = Serializer::serializeSimpleError(result.error())};
     }
 
     // Only notify the stream_key if the add was successful
     context.router.notify_key(stream_key);
 
-    return Serializer::serializeBulkString(result.value());
+    return {.client_reply = Serializer::serializeBulkString(result.value())};
 }
 
-std::optional<std::string> XrangeCommand(CommandContext& context, const CommandArgs& args) {
+CommandResult XrangeCommand(CommandContext& context, const CommandArgs& args) {
 
     const auto& stream_key = args[1];
     const auto& start_id = args[2];
@@ -65,11 +65,11 @@ std::optional<std::string> XrangeCommand(CommandContext& context, const CommandA
     }
 
 
-    return Serializer::serializeArray(RespValue{std::move(response)});
+    return {.client_reply = Serializer::serializeArray(RespValue{std::move(response)})};
 }
 
 // XREAD STREAMS streamA streamB streamC streamD  + + + +
-std::optional<std::string> XreadCommand(CommandContext& context, const CommandArgs& args) {
+CommandResult XreadCommand(CommandContext& context, const CommandArgs& args) {
     // stream_key stream_id pairs
 
     double timeout {-1};
@@ -80,11 +80,11 @@ std::optional<std::string> XreadCommand(CommandContext& context, const CommandAr
         try {
             timeout = std::stod(std::string(args[2]));
         } catch (const std::exception&) {
-            return std::string("-ERR timeout is not a float\r\n");
+            return {.client_reply = "-ERR timeout is not a float\r\n"};
         }
 
         if (timeout < 0) {
-            return std::string("-ERR timeout is negative\r\n");
+            return {.client_reply = "-ERR timeout is negative\r\n"};
         }
 
         // XREAD BLOCK <block_ms> STREAMS s1 id1 s2 id2 ...
@@ -100,7 +100,7 @@ std::optional<std::string> XreadCommand(CommandContext& context, const CommandAr
     size_t pairs {(args.size() - stream_pairs_offset)/2};
 
     if ((args.size() - stream_pairs_offset) % 2 !=0) {
-        return Serializer::serializeSimpleError("-ERR invalid number of args");
+        return {.client_reply = Serializer::serializeSimpleError("-ERR invalid number of args")};
     }
 
     // Process the streams from the command
@@ -125,7 +125,7 @@ std::optional<std::string> XreadCommand(CommandContext& context, const CommandAr
     // Careful: capture the engine (which outlives the command), not the context
     auto& storage_engine = context.storage_engine;
 
-    auto callback = [&storage_engine, streams]() -> std::optional<std::string> {
+    auto callback = [&storage_engine, streams]() -> CommandResult {
         std::vector<RespValue> result;
         for (const auto& [key, start_id] : streams) {
             auto entries = storage_engine.xread(key, start_id);
@@ -133,20 +133,20 @@ std::optional<std::string> XreadCommand(CommandContext& context, const CommandAr
                 result.push_back(RespValue{build_resp_stream(key, entries)});
             }
         }
-        if (result.empty()) return std::nullopt;
-        return Serializer::serializeArray(RespValue{std::move(result)});
+        if (result.empty()) return {};
+        return {.client_reply = Serializer::serializeArray(RespValue{std::move(result)})};
     };
 
     // Check if data is available right away.
-    if (auto reply = callback()) {
-        return *reply;
+    if (auto result = callback(); result.client_reply) {
+        return result;
     }
 
 
     // If there's no blocking, return empty array right away;
     if (timeout == -1) {
         std::cout << "No blocking detected, returning right away" << std::endl;
-        return Serializer::nullArray;
+        return {.client_reply = Serializer::nullArray};
     }
 
     std::optional<std::chrono::system_clock::time_point> deadline {};
@@ -156,14 +156,15 @@ std::optional<std::string> XreadCommand(CommandContext& context, const CommandAr
       + std::chrono::milliseconds(static_cast<int64_t>(timeout));
     }
 
+    auto on_timeout = [] { return Serializer::nullArray; };
     auto client = std::make_shared<BlockedClient>(
-        context.client_fd, watched_keys, deadline, Serializer::nullArray, callback, false
+        context.client_fd, watched_keys, deadline, on_timeout, callback, false
     );
     context.router.block_client(client);
 
     std::cout << "Blocked client " << context.client_fd << std::endl;
 
-    return std::nullopt;
+    return {};
 }
 
 void register_stream_commands(CommandRouter& router) {

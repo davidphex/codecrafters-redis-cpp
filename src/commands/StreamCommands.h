@@ -7,15 +7,15 @@
 
 #include "CommandRouter.h"
 
-std::optional<std::string> XaddCommand(CommandContext& context, const CommandArgs& args);
-std::optional<std::string> XrangeCommand(CommandContext& context, const CommandArgs& args);
+CommandResult XaddCommand(CommandContext& context, const CommandArgs& args);
+CommandResult XrangeCommand(CommandContext& context, const CommandArgs& args);
 
 /**
  * XREAD [BLOCK timeout] STREAMS key1 key2 ... id1 id2 ...
  * Without BLOCK it replies immediately (null array when nothing is new).
  * With BLOCK the client is blocked until an entry arrives or the timeout elapses.
  */
-std::optional<std::string> XreadCommand(CommandContext& context, const CommandArgs& args);
+CommandResult XreadCommand(CommandContext& context, const CommandArgs& args);
 
 void register_stream_commands(CommandRouter& router);
 

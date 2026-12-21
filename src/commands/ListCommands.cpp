@@ -9,7 +9,7 @@
 
 #include "resp/Serializer.h"
 
-std::optional<std::string> RpushCommand(CommandContext& context, const CommandArgs& args) {
+CommandResult RpushCommand(CommandContext& context, const CommandArgs& args) {
     const std::string list_key(args[1]);
 
     size_t lastSize{};
@@ -21,10 +21,10 @@ std::optional<std::string> RpushCommand(CommandContext& context, const CommandAr
     // Clients blocked in BLPOP are served before the elements stay in the list
     context.router.notify_key(list_key);
 
-    return Serializer::serializeInteger(static_cast<int64_t>(lastSize));
+    return {.client_reply = Serializer::serializeInteger(static_cast<int64_t>(lastSize))};
 }
 
-std::optional<std::string> LpushCommand(CommandContext& context, const CommandArgs& args) {
+CommandResult LpushCommand(CommandContext& context, const CommandArgs& args) {
     const std::string list_key(args[1]);
 
     size_t lastSize{};
@@ -35,10 +35,10 @@ std::optional<std::string> LpushCommand(CommandContext& context, const CommandAr
 
     context.router.notify_key(list_key);
 
-    return Serializer::serializeInteger(static_cast<int64_t>(lastSize));
+    return {.client_reply = Serializer::serializeInteger(static_cast<int64_t>(lastSize))};
 }
 
-std::optional<std::string> LrangeCommand(CommandContext& context, const CommandArgs& args) {
+CommandResult LrangeCommand(CommandContext& context, const CommandArgs& args) {
     const auto& list_key = args[1];
 
     const auto& start = std::stoi(std::string(args[2]));
@@ -48,16 +48,16 @@ std::optional<std::string> LrangeCommand(CommandContext& context, const CommandA
         list_key, start, stop
     );
 
-    return Serializer::serializeArray(listItems);
+    return {.client_reply = Serializer::serializeArray(listItems)};
 }
 
-std::optional<std::string> LlenCommand(CommandContext& context, const CommandArgs& args) {
+CommandResult LlenCommand(CommandContext& context, const CommandArgs& args) {
     const auto& list_key = args[1];
 
-    return Serializer::serializeInteger(static_cast<int64_t>(context.storage_engine.llen(list_key)));
+    return {.client_reply = Serializer::serializeInteger(static_cast<int64_t>(context.storage_engine.llen(list_key)))};
 }
 
-std::optional<std::string> LpopCommand(CommandContext& context, const CommandArgs& args) {
+CommandResult LpopCommand(CommandContext& context, const CommandArgs& args) {
     const auto& list_key = args[1];
 
     if (args.size() == 3) {
@@ -65,40 +65,40 @@ std::optional<std::string> LpopCommand(CommandContext& context, const CommandArg
 
         const auto& multiple_elements = context.storage_engine.lpop(list_key, num_of_elements);
 
-        return Serializer::serializeArray(multiple_elements);
+        return {.client_reply = Serializer::serializeArray(multiple_elements)};
     }
 
     const auto single_element = context.storage_engine.lpop(list_key);
 
-    return Serializer::serializeBulkString(single_element);
+    return {.client_reply = Serializer::serializeBulkString(single_element)};
 }
 
-std::optional<std::string> BlpopCommand(CommandContext& context, const CommandArgs& args) {
+CommandResult BlpopCommand(CommandContext& context, const CommandArgs& args) {
     const std::string list_key(args[1]);
 
     double timeout {};
     try {
         timeout = std::stod(std::string(args[2]));
     } catch (const std::exception&) {
-        return std::string("-ERR timeout is not a float\r\n");
+        return {.client_reply = "-ERR timeout is not a float\r\n"};
     }
 
     if (timeout < 0) {
-        return std::string("-ERR timeout is negative\r\n");
+        return {.client_reply = "-ERR timeout is negative\r\n"};
     }
 
     // Careful: capture the engine (which outlives the command), not the context
     auto& storage_engine = context.storage_engine;
 
-    auto callback = [&storage_engine, list_key]() -> std::optional<std::string> {
+    auto callback = [&storage_engine, list_key]() -> CommandResult {
         auto result = storage_engine.lpop(list_key);
-        if (!result) return std::nullopt;
-        return Serializer::serializeArray({list_key, *result});
+        if (!result) return {};
+        return {.client_reply = Serializer::serializeArray({list_key, *result})};
     };
 
     // try to execute the callback immediately to see if the requested data is available
-    if (auto reply = callback()) {
-        return *reply;
+    if (auto result = callback(); result.client_reply) {
+        return result;
     }
 
     std::optional<std::chrono::system_clock::time_point> deadline {};
@@ -110,13 +110,14 @@ std::optional<std::string> BlpopCommand(CommandContext& context, const CommandAr
     }
 
     std::vector<std::string> watched_keys {list_key};
+    auto on_timeout = [] { return Serializer::nullArray; };
     auto client = std::make_shared<BlockedClient>(
-        context.client_fd, watched_keys, deadline, Serializer::nullArray, callback, false
+        context.client_fd, watched_keys, deadline, on_timeout, callback, false
     );
     context.router.block_client(client);
 
     // no immediate reply, the response is delivered by notify_key or tick
-    return std::nullopt;
+    return {};
 }
 
 void register_list_commands(CommandRouter& router) {

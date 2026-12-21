@@ -16,6 +16,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 #include <absl/log/log.h>
 
@@ -38,17 +39,25 @@ using CommandArgs = std::span<const std::string>;
 struct CommandContext {
     StorageEngine& storage_engine;
     ReplicationState& replication_state;
+    ReplicaRegistry& replica_registry;
     CommandRouter& router;
     int client_fd;
+    std::string raw_command_bytes;
+};
+
+struct CommandResult {
+    std::optional<std::string> client_reply;
+    std::optional<std::string> replica_broadcast;
+    bool is_write = false;
 };
 
 /**
  * A command handler either returns an immediate reply, or std::nullopt when it
  * has taken over responsibility for replying later (BLPOP blocking a client).
  */
-using CommandHandler = std::function<std::optional<std::string>(CommandContext&, const CommandArgs&)>;
+using CommandHandler = std::function<CommandResult(CommandContext&, const CommandArgs&)>;
 
-using CommandCallback = std::function<std::optional<std::string>()>;
+using CommandCallback = std::function<CommandResult()>;
 
 struct CommandSpec {
     size_t min_args;
@@ -60,7 +69,7 @@ struct BlockedClient {
     int fd; // Identifies the blocked client
     std::vector<std::string> watched_keys;
     std::optional<std::chrono::system_clock::time_point> deadline; // std::nullopt = timeout 0 (wait forever)
-    std::string timeout_reply;
+    std::function<std::string()> on_timeout;
     CommandCallback callback; // the function to execute for fetching data
     bool resolved=false;
 };
@@ -109,9 +118,9 @@ public:
         );
     }
 
-    std::optional<std::string> execute(CommandArgs args, int fd) {
+    CommandResult execute(CommandArgs args, int fd, std::string raw_command_bytes) {
         if (args.empty()) {
-            return "-ERR empty command\r\n";
+            return {.client_reply = "-ERR empty command\r\n"};
         }
 
         // 1. Redis commands are case-insensitive ("get" == "GET")
@@ -119,38 +128,51 @@ public:
 
         auto it = commands_.find(cmd);
         if (it == commands_.end()) {
-            return "-ERR unknown command '" + std::string(args[0]) + "'\r\n";
+            return {.client_reply = "-ERR unknown command '" + std::string(args[0]) + "'\r\n"};
         }
 
         // 2. Centralized arity check
         const auto& spec = it->second;
         if (args.size() < spec.min_args || args.size() > spec.max_args) {
-            return "-ERR wrong number of arguments for '" + cmd + "' command\r\n";
+            return {.client_reply="-ERR wrong number of arguments for '" + cmd + "' command\r\n"};
         }
 
         // Check if there's a command queue for the client and the command isn't a transaction context command (EXEC, DISCARD, etc.)
         if (auto queue_it = command_queues_.find(fd); !is_transaction_context_command(cmd)  && queue_it != command_queues_.end()) {
 
             if (cmd == "WATCH")
-                return Serializer::serializeSimpleError("ERR WATCH inside MULTI is not allowed");
+                return {.client_reply = Serializer::serializeSimpleError("ERR WATCH inside MULTI is not allowed")};
 
             // if there's a queue, don't execute the command, queue it
             std::vector<std::string> owned_args(args.begin(), args.end());
 
-            auto task = [this, owned_args = std::move(owned_args), fd, &spec]() -> std::optional<std::string> {
-                CommandContext context{storage_engine_, replication_state_, *this, fd};
+            auto task = [this, owned_args = std::move(owned_args), fd, &spec]() {
+                CommandContext context {
+                    .storage_engine = storage_engine_,
+                    .replication_state = replication_state_,
+                    .replica_registry = replica_registry_,
+                    .router = *this,
+                    .client_fd = fd
+                };
                 return spec.handler(context, owned_args);
             };
 
             command_queues_[fd].emplace_back(std::move(task));
 
-            return Serializer::serializeSimpleString("QUEUED");
+            return {.client_reply = Serializer::serializeSimpleString("QUEUED")};
         }
         // 3. Dispatch to the handler
 
         LOG(INFO) << "Executing command " << cmd;
 
-        CommandContext context{storage_engine_, replication_state_, *this, fd};
+        CommandContext context {
+            .storage_engine = storage_engine_,
+            .replication_state = replication_state_,
+            .replica_registry = replica_registry_,
+            .router = *this,
+            .client_fd = fd,
+            .raw_command_bytes = std::move(raw_command_bytes)
+        };
         return spec.handler(context, args);
     }
 
@@ -165,6 +187,9 @@ public:
      * so replies are never queued to a closed (or reused) fd.
      */
     void on_client_closed(int fd);
+
+    // wakes up clients waiting on WAIT command
+    void notify_replica_ack();
 
     // --- Helpers for blocking commands (BLPOP, XREAD BLOCK) ---
 
@@ -203,14 +228,6 @@ public:
 
     static bool is_write_command(const CommandArgs args) {
         return WRITE_COMMAND.contains(args.front());
-    }
-
-    void register_replica(int fd, ReplicaEntry entry) {
-        replica_registry_.register_replica(fd, entry);
-    }
-
-    auto num_of_replicas() const {
-        return replica_registry_.num_of_replicas();
     }
 private:
 

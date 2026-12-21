@@ -136,7 +136,7 @@ void CommandRouter::notify_key(const std::string& key) {
         }
 
         // if there's a response, deliver it and unblock the client
-        if (auto reply = client->callback()) {
+        if (auto reply = client->callback().client_reply) {
             std::cout << "Serving client " << client->fd << std::endl;
             deliver(client->fd, *reply);
             unblock_client(client);
@@ -187,8 +187,11 @@ void CommandRouter::tick() {
 
         // timeout has expired, return the timeout reply string
         if (client.second->deadline.has_value() and now >= client.second->deadline.value()) {
-            std::cerr << "Timeout for client " << client.second->fd << ", delivering timeout reply: " << client.second->timeout_reply << std::endl;
-            deliver(client.first, client.second->timeout_reply);
+
+            const auto timeout_reply = client.second->on_timeout();
+
+            std::cerr << "Timeout for client " << client.second->fd << ", delivering timeout reply: " << timeout_reply << std::endl;
+            deliver(client.first, timeout_reply);
 
             unblock_client(client.second);
         }
@@ -217,6 +220,26 @@ void CommandRouter::on_client_closed(int fd) {
 
         clients_.erase(fd);
 
+    }
+}
+
+void CommandRouter::notify_replica_ack() {
+    std::vector<std::pair<int, std::string>> ready;
+
+    std::erase_if(blocked_by_fd_, [&](const auto& entry) {
+        const auto& [fd, client] = entry;
+        if (!client->watched_keys.empty() || !client->callback) {
+            return false; // Skip key-based blockers like BLPOP
+        }
+        if (auto reply = client->callback().client_reply) {
+            ready.emplace_back(fd, std::move(*reply));
+            return true;
+        }
+        return false;
+    });
+
+    for (auto& [fd, reply] : ready) {
+        deliver(fd, reply);
     }
 }
 

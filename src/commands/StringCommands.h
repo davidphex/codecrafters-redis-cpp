@@ -7,9 +7,9 @@
 
 #include "CommandRouter.h"
 
-std::optional<std::string> SetCommand(CommandContext& context, const CommandArgs& args);
-std::optional<std::string> GetCommand(CommandContext& context, const CommandArgs& args);
-std::optional<std::string> IncrCommand(CommandContext& context, const CommandArgs& args);
+CommandResult SetCommand(CommandContext& context, const CommandArgs& args);
+CommandResult GetCommand(CommandContext& context, const CommandArgs& args);
+CommandResult IncrCommand(CommandContext& context, const CommandArgs& args);
 
 void register_string_commands(CommandRouter& router);
 

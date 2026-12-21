@@ -68,12 +68,19 @@ public:
         return repl_offset_;
     }
 
+    [[nodiscard]] auto last_write_offset() const {
+        return last_write_offset_;
+    }
+
+    void mark_write_offset() { last_write_offset_ = repl_offset_; }
+
 private:
     ServerRole role_;
     std::string master_replid_;
     int master_repl_offset_;
 
     size_t repl_offset_;
+    size_t last_write_offset_ = 0;
 
     std::string master_ip_;
     int master_port_;
