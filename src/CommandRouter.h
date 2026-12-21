@@ -24,7 +24,7 @@
 #include "resp/Serializer.h"
 #include "storage/StorageEngine.h"
 
-static const std::unordered_set<std::string> REPLY_NEEDED {"GETACK"};
+static const std::unordered_set<std::string> REPLY_NEEDED {"REPLCONF GETACK"};
 static const std::unordered_set<std::string> WRITE_COMMAND {"SET", "DEL"};
 
 class CommandRouter;
@@ -196,7 +196,9 @@ public:
     bool has_dirty_watches(int fd) const;
 
     static bool should_reply_to_master(const CommandArgs args) {
-        return REPLY_NEEDED.contains(args.front());
+        if (args[0] == "REPLCONF" && args[1] == "GETACK") return true;
+        return false;
+        //return REPLY_NEEDED.contains(args.front());
     }
 
     static bool is_write_command(const CommandArgs args) {
