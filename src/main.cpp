@@ -1,3 +1,4 @@
+#include <filesystem>
 #include <iostream>
 #include <string>
 
@@ -25,6 +26,8 @@
 
 ABSL_FLAG(int, port, 6379, "The port the redis server should run on");
 ABSL_FLAG(std::string, replicaof, "", "The master server the instance should connect to");
+ABSL_FLAG(std::string, dir, "./", "The directory where the RDB file should be saved");
+ABSL_FLAG(std::string, dbfilename, "dump.rdb", "The name of the RDB file");
 
 ServerConfig load_server_config(int argc, char **argv) {
     absl::ParseCommandLine(argc, argv);
@@ -33,7 +36,14 @@ ServerConfig load_server_config(int argc, char **argv) {
 
     std::string raw_replicaof = absl::GetFlag(FLAGS_replicaof);
 
+    std::string dir = absl::GetFlag(FLAGS_dir);
+    std::string dbfilename = absl::GetFlag(FLAGS_dbfilename);
+
     std::optional<std::pair<std::string, int>> replicaof;
+
+    if (!std::filesystem::is_directory((dir))) {
+        throw std::runtime_error("Invalid directory for the RDB file!");
+    }
 
     if (!raw_replicaof.empty()) {
         std::vector<std::string> parts = absl::StrSplit(raw_replicaof, ' ', absl::SkipEmpty());
@@ -45,7 +55,9 @@ ServerConfig load_server_config(int argc, char **argv) {
 
     return ServerConfig{
         .port = SERVER_PORT,
-        .replicaof = std::move(replicaof)
+        .replicaof = std::move(replicaof),
+        .dir = std::move(dir),
+        .dbfilename = std::move(dbfilename)
     };
 }
 
@@ -59,9 +71,10 @@ int main(int argc, char **argv) {
 
     ServerConfig server_config = load_server_config(argc, argv);
     ReplicationState replication_state {server_config};
+    PersistenceManager persistence_manager (server_config);
     ReplicaRegistry replica_registry;
     StorageEngine storage_engine;
-    CommandRouter command_router(storage_engine, replication_state, replica_registry);
+    CommandRouter command_router(persistence_manager, storage_engine, replication_state, replica_registry);
 
     // Register the command families with the router
     register_server_commands(command_router);

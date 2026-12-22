@@ -43,6 +43,8 @@ add_library(redis_core
         src/commands/TransactionCommands.h
         src/network/ReplicaRegistry.cpp
         src/network/ReplicaRegistry.h
+        src/storage/PersistenceManager.cpp
+        src/storage/PersistenceManager.h
 
 )
 

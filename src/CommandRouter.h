@@ -23,6 +23,7 @@
 #include "network/ReplicaRegistry.h"
 #include "network/ReplicationState.h"
 #include "resp/Serializer.h"
+#include "storage/PersistenceManager.h"
 #include "storage/StorageEngine.h"
 
 static const std::unordered_set<std::string> REPLY_NEEDED {"REPLCONF GETACK"};
@@ -37,6 +38,7 @@ using CommandArgs = std::span<const std::string>;
  * Built by the router on every call to execute().
  */
 struct CommandContext {
+    PersistenceManager& persistence_manager;
     StorageEngine& storage_engine;
     ReplicationState& replication_state;
     ReplicaRegistry& replica_registry;
@@ -94,8 +96,8 @@ public:
     // Pushes a reply to an arbitrary connection (owned by the Server)
     using DeliveryFunc = std::function<void(int fd, const std::string& reply)>;
 
-    explicit CommandRouter(StorageEngine& storage_engine, ReplicationState& replication_state, ReplicaRegistry& replica_registry ):
-        storage_engine_(storage_engine), replication_state_(replication_state), replica_registry_(replica_registry)
+    explicit CommandRouter(PersistenceManager& persistence_manager, StorageEngine& storage_engine, ReplicationState& replication_state, ReplicaRegistry& replica_registry ):
+        persistence_manager_(persistence_manager), storage_engine_(storage_engine), replication_state_(replication_state), replica_registry_(replica_registry)
     {
         storage_engine_.set_on_key_modified([this](std::string_view key) {
             LOG(INFO) << "Trying to mark key " << key;
@@ -148,6 +150,7 @@ public:
 
             auto task = [this, owned_args = std::move(owned_args), fd, &spec]() {
                 CommandContext context {
+                    .persistence_manager = persistence_manager_,
                     .storage_engine = storage_engine_,
                     .replication_state = replication_state_,
                     .replica_registry = replica_registry_,
@@ -166,6 +169,7 @@ public:
         LOG(INFO) << "Executing command " << cmd;
 
         CommandContext context {
+            .persistence_manager =persistence_manager_,
             .storage_engine = storage_engine_,
             .replication_state = replication_state_,
             .replica_registry = replica_registry_,
@@ -245,6 +249,7 @@ private:
         return out;
     }
 
+    PersistenceManager& persistence_manager_;
     StorageEngine& storage_engine_;
     ReplicationState& replication_state_;
     ReplicaRegistry& replica_registry_;

@@ -143,6 +143,37 @@ CommandResult WaitCommand(CommandContext& context, const CommandArgs& args) {
     return {.client_reply = std::nullopt, .replica_broadcast = std::move(replica_broadcast)};
 }
 
+CommandResult ConfigCommand(CommandContext& context, const CommandArgs& args) {
+
+    if (args[1] == "GET") {
+        if (absl::AsciiStrToLower(args[2]) =="dir") {
+            std::vector<std::string> data {
+                "dir",
+                context.persistence_manager.dir()
+            };
+
+            return {
+                .client_reply = Serializer::serializeArray(data)
+            };
+        }
+
+        if (absl::AsciiStrToLower(args[2]) == "dbfilename") {
+            std::vector<std::string> data {
+                "dbfilename",
+                context.persistence_manager.dbfilename()
+            };
+
+            return {
+                .client_reply = Serializer::serializeArray(data)
+            };
+        }
+    }
+
+    return {
+        .client_reply=Serializer::serializeSimpleError("ERR not implemented yet")
+    };
+}
+
 void register_server_commands(CommandRouter& router) {
     router.register_command("PING", 1, 2, &PingCommand);
     router.register_command("ECHO", 2, 2, &EchoCommand);
@@ -151,4 +182,5 @@ void register_server_commands(CommandRouter& router) {
     router.register_command("REPLCONF", 3, 3, &ReplConfCommand);
     router.register_command("PSYNC", 3, 3, &PsyncCommand);
     router.register_command("WAIT", 3, 3, &WaitCommand);
+    router.register_command("CONFIG", 3,3, &ConfigCommand);
 }
