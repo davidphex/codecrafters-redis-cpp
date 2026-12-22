@@ -58,6 +58,8 @@ public:
      */
     void set(std::string_view key, std::string_view value, std::optional<std::chrono::milliseconds> expires_in = std::nullopt);
 
+    void set(std::string_view key, std::string_view value, TimePoint expiry);
+
     /**
      * Appends value to end of the list_key list. If list doesn't exist, it creates a new one
      * @param list_key
@@ -179,6 +181,12 @@ public:
     void set_on_key_modified(KeyModifiedCallback cb) {
         on_key_modified_ = std::move(cb);
     }
+
+    /**
+     * Returns all the keys in the database.
+     * @return
+     */
+    std::vector<std::string> keys();
 };
 
 

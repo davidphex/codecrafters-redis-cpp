@@ -23,7 +23,7 @@
 #include "network/ReplicaRegistry.h"
 #include "network/ReplicationState.h"
 #include "resp/Serializer.h"
-#include "storage/PersistenceManager.h"
+#include "persistence/PersistenceManager.h"
 #include "storage/StorageEngine.h"
 
 static const std::unordered_set<std::string> REPLY_NEEDED {"REPLCONF GETACK"};

@@ -174,6 +174,19 @@ CommandResult ConfigCommand(CommandContext& context, const CommandArgs& args) {
     };
 }
 
+CommandResult KeysCommand(CommandContext& context, const CommandArgs& args) {
+
+    auto keys = context.storage_engine.keys();
+
+    return {
+        .client_reply = Serializer::serializeArray(keys)
+    };
+
+    return {
+        .client_reply = Serializer::serializeSimpleError("ERR not implemented yet")
+    };
+}
+
 void register_server_commands(CommandRouter& router) {
     router.register_command("PING", 1, 2, &PingCommand);
     router.register_command("ECHO", 2, 2, &EchoCommand);
@@ -183,4 +196,5 @@ void register_server_commands(CommandRouter& router) {
     router.register_command("PSYNC", 3, 3, &PsyncCommand);
     router.register_command("WAIT", 3, 3, &WaitCommand);
     router.register_command("CONFIG", 3,3, &ConfigCommand);
+    router.register_command("KEYS", 2,2,&KeysCommand);
 }

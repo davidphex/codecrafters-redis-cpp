@@ -43,9 +43,13 @@ add_library(redis_core
         src/commands/TransactionCommands.h
         src/network/ReplicaRegistry.cpp
         src/network/ReplicaRegistry.h
-        src/storage/PersistenceManager.cpp
-        src/storage/PersistenceManager.h
-
+        src/persistence/PersistenceManager.h
+        src/persistence/PersistenceManager.cpp
+        src/persistence/RdbReader.cpp
+        src/persistence/RdbReader.h
+        src/persistence/RdbWriter.cpp
+        src/persistence/RdbWriter.h
+        src/persistence/rdb.h
 )
 
 target_include_directories(redis_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)

@@ -39,6 +39,12 @@ void StorageEngine::set(std::string_view key, std::string_view value, std::optio
 
 }
 
+void StorageEngine::set(std::string_view key, std::string_view value, TimePoint expiry) {
+    // TODO: Implement
+    auto time_now = std::chrono::system_clock::now();
+    set(key,value, std::chrono::duration_cast<std::chrono::milliseconds>(expiry-time_now));
+}
+
 size_t StorageEngine::rpush(std::string_view list_key, std::string_view value) {
     const auto it = elements_.find(list_key);
 
@@ -402,4 +408,8 @@ StorageEngine::IncrResult StorageEngine::incr(std::string_view key) {
 
     // Return wrong type if the key doesn't hold a numerical value
     return std::unexpected(StorageError::WrongType);
+}
+
+std::vector<std::string> StorageEngine::keys() {
+    return elements_ | std::views::keys | std::ranges::to<std::vector>();
 }

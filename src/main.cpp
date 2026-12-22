@@ -36,13 +36,24 @@ ServerConfig load_server_config(int argc, char **argv) {
 
     std::string raw_replicaof = absl::GetFlag(FLAGS_replicaof);
 
-    std::string dir = absl::GetFlag(FLAGS_dir);
+    std::filesystem::path dir {absl::GetFlag(FLAGS_dir)};
     std::string dbfilename = absl::GetFlag(FLAGS_dbfilename);
 
     std::optional<std::pair<std::string, int>> replicaof;
 
     if (!std::filesystem::is_directory((dir))) {
         throw std::runtime_error("Invalid directory for the RDB file!");
+    }
+
+    // if the RDB file doesn't exist, create it
+    if (
+        const auto file_path = PersistenceManager::get_rdb_file_path(dir,dbfilename);
+        !std::filesystem::is_regular_file(file_path)
+    ) {
+        std::cout << "RDB file not found: creating " << file_path;
+        PersistenceManager::create_empty_rdb(file_path);
+    } else {
+        std::cout << "RDB file found " << file_path << ", continuing";
     }
 
     if (!raw_replicaof.empty()) {
@@ -75,6 +86,9 @@ int main(int argc, char **argv) {
     ReplicaRegistry replica_registry;
     StorageEngine storage_engine;
     CommandRouter command_router(persistence_manager, storage_engine, replication_state, replica_registry);
+
+    // test load the storage engine with db contents
+    persistence_manager.load(storage_engine);
 
     // Register the command families with the router
     register_server_commands(command_router);

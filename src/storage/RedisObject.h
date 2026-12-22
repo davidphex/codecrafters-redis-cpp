@@ -32,6 +32,14 @@ constexpr std::string_view get_type_name(const RedisValue& v) {
     return RedisValueTypeNames[v.index()];
 }
 
+inline auto expiry_from_ms(uint64_t ms) -> TimePoint {
+    return TimePoint{
+        std::chrono::duration_cast<std::chrono::system_clock::duration>(
+            std::chrono::milliseconds{ms}
+        )
+    };
+}
+
 struct RedisObject {
     RedisValue value;
     std::optional<TimePoint> expiresAt;
